@@ -42,8 +42,8 @@ object ToolDefinitions {
         Tool(
             ToolDefinition(
                 "launch_app",
-                "根据包名启动一个应用。",
-                schema(mapOf("package" to p("string", "应用包名，如 com.android.settings")), listOf("package"))
+                "启动一个应用。直接传用户说的中文名即可（如 QQ、微信、支付宝、抖音），也可传包名；系统会自动解析。启动成功即完成任务，无需再调用其它工具验证。",
+                schema(mapOf("package" to p("string", "应用名或包名，如 QQ、微信、com.android.settings")), listOf("package"))
             ), RiskLevel.SAFE
         ),
         Tool(

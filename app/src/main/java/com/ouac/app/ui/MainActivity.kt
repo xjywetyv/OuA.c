@@ -14,6 +14,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -221,7 +227,9 @@ fun ChatScreen(vm: MainViewModel, onVoice: () -> Unit = {}) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val grouped = remember(messages) { groupMessages(messages) }
 
-    LaunchedEffect(grouped.size) {
+    // 监听条目数与最后一条文本长度：逐字流式时文本不断变长，保持自动滚到底
+    val lastTextLen = messages.lastOrNull()?.text?.length ?: 0
+    LaunchedEffect(grouped.size, lastTextLen) {
         if (grouped.isNotEmpty()) listState.animateScrollToItem(grouped.size - 1)
     }
     LaunchedEffect(Unit) {
@@ -709,7 +717,7 @@ private fun groupMessages(messages: List<UiMessage>): List<ChatItem> {
 private fun MessageBubble(msg: UiMessage) {
     when (msg.role) {
         UiMessage.Role.USER -> UserBubble(msg.text)
-        UiMessage.Role.ASSISTANT -> AssistantBubble(msg.text)
+        UiMessage.Role.ASSISTANT -> AssistantBubble(msg.text, msg.streaming)
         UiMessage.Role.LOG -> LogLine(msg.text)
         UiMessage.Role.ERROR -> ErrorBubble(msg.text)
     }
@@ -718,9 +726,11 @@ private fun MessageBubble(msg: UiMessage) {
 /** Eta 风格工作过程时间线：折叠时一行摘要，展开后带连线的时间线 */
 @Composable
 private fun WorkProcessTimeline(steps: List<UiMessage>) {
-    var expanded by remember { mutableStateOf(false) }
+    // 默认展开，让用户能直接看到 AI 的完整思考/执行流程
+    var expanded by remember { mutableStateOf(true) }
     val doneCount = steps.count { it.phase == UiMessage.Phase.TOOL || it.phase == UiMessage.Phase.RESULT }
     val hasRisk = steps.any { it.phase == UiMessage.Phase.RISK }
+    val riskCount = steps.count { it.phase == UiMessage.Phase.RISK }
 
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -740,9 +750,10 @@ private fun WorkProcessTimeline(steps: List<UiMessage>) {
                 )
                 Spacer(Modifier.width(9.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("深度思考", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("思考过程", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "${steps.size} 个步骤 · 执行 $doneCount" + if (hasRisk) " · 含风险确认" else "",
+                        "${steps.size} 个步骤 · 执行 $doneCount" +
+                            if (hasRisk) " · $riskCount 次风险确认" else " · 无风险操作",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -797,14 +808,33 @@ private fun TimelineRow(step: UiMessage, isLast: Boolean) {
             }
         }
         Spacer(Modifier.width(10.dp))
-        Text(
-            step.text,
-            fontSize = 12.sp,
-            fontFamily = AppFonts.Mono,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(bottom = 8.dp, top = 2.dp).weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f).padding(bottom = 8.dp, top = 2.dp)) {
+            Text(
+                phaseLabel(step.phase),
+                fontSize = 10.sp,
+                color = color,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                step.text,
+                fontSize = 12.sp,
+                fontFamily = AppFonts.Mono,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
+}
+
+/** 阶段中文标签，让思考流程一眼可读 */
+private fun phaseLabel(phase: UiMessage.Phase): String = when (phase) {
+    UiMessage.Phase.ROUND -> "轮次"
+    UiMessage.Phase.THINKING -> "思考"
+    UiMessage.Phase.TOOL -> "执行工具"
+    UiMessage.Phase.RESULT -> "结果"
+    UiMessage.Phase.RISK -> "风险确认"
+    UiMessage.Phase.DONE -> "完成"
+    UiMessage.Phase.RETRY -> "重试"
+    UiMessage.Phase.NONE -> "信息"
 }
 
 @Composable
@@ -833,13 +863,34 @@ private fun UserBubble(text: String) {
     }
 }
 
-/** Eta 风格：助手回复不带气泡；直接复用聊天富文本组件（文本 + 代码块卡片） */
+/** Eta 风格：助手回复不带气泡。流式期间用普通文本+光标避免高亮解析闪烁，完成后切富文本组件 */
 @Composable
-private fun AssistantBubble(text: String) {
-    RichMessageText(
-        text = text,
-        modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
-    )
+private fun AssistantBubble(text: String, streaming: Boolean = false) {
+    if (streaming) {
+        val cursor by rememberInfiniteTransition(label = "cursor").animateFloat(
+            initialValue = 1f, targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "cursorAlpha"
+        )
+        Row(modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)) {
+            Text(
+                text,
+                fontSize = 15.sp,
+                fontFamily = AppFonts.Default,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Text("▍", fontSize = 15.sp, color = EtaColors.Blue.copy(alpha = cursor))
+        }
+    } else {
+        RichMessageText(
+            text = text,
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
+        )
+    }
 }
 
 @Composable

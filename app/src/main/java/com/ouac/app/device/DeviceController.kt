@@ -329,11 +329,79 @@ class DeviceController(private val context: Context) {
             DeviceResult.fail("没有找到可输入的焦点，请先点击输入框")
     }
 
-    private fun launchApp(packageName: String): DeviceResult {
-        if (packageName.isBlank()) return DeviceResult.fail("包名为空")
+    /** 常见应用中文名/别名 → 包名（覆盖国内主流 App，避免 AI 反复 list_packages 查找） */
+    private val appAliases = mapOf(
+        "qq" to "com.tencent.mobileqq",
+        "微信" to "com.tencent.mm", "wechat" to "com.tencent.mm",
+        "支付宝" to "com.eg.android.AlipayGphone", "alipay" to "com.eg.android.AlipayGphone",
+        "淘宝" to "com.taobao.taobao", "天猫" to "com.taobao.taobao",
+        "京东" to "com.jingdong.app.mall",
+        "抖音" to "com.ss.android.ugc.aweme",
+        "快手" to "com.smile.gifmaker",
+        "微博" to "com.sina.weibo",
+        "百度" to "com.baidu.searchbox",
+        "高德地图" to "com.autonavi.minimap", "高德" to "com.autonavi.minimap",
+        "百度地图" to "com.baidu.BaiduMap",
+        "网易云音乐" to "com.netease.cloudmusic",
+        "QQ音乐" to "com.tencent.qqmusic",
+        "腾讯视频" to "com.tencent.qqlive",
+        "爱奇艺" to "com.qiyi.video",
+        "哔哩哔哩" to "tv.danmaku.bili", "b站" to "tv.danmaku.bili", "bilibili" to "tv.danmaku.bili",
+        "小红书" to "com.xingin.xhs",
+        "知乎" to "com.zhihu.android",
+        "钉钉" to "com.alibaba.android.dingtalk",
+        "企业微信" to "com.tencent.wework",
+        "设置" to "com.android.settings",
+        "相机" to "com.android.camera2",
+        "电话" to "com.google.android.dialer",
+        "短信" to "com.google.android.apps.messaging",
+        "浏览器" to "com.android.browser",
+        "文件管理" to "com.android.documentsui",
+        "应用商店" to "com.android.vending"
+    )
+
+    /**
+     * 把用户输入（中文名/别名/包名片段）解析为已安装的包名。
+     * 步骤：精确包名 → 别名表 → 已安装应用标签模糊匹配 → 包名片段匹配。
+     */
+    private fun resolvePackage(query: String): String? {
+        val q = query.trim()
+        if (q.isBlank()) return null
+        // 已是完整包名且已安装
+        if (q.contains(".") && isPackageInstalled(q)) return q
+        // 别名表
+        appAliases[q.lowercase()]?.let { if (isPackageInstalled(it)) return it }
+        appAliases[q]?.let { if (isPackageInstalled(it)) return it }
+
+        val pm = context.packageManager
+        val installed = try {
+            pm.getInstalledApplications(0)
+        } catch (_: Throwable) { return null }
+        // 按应用标签模糊匹配（中文名最常见）
+        for (app in installed) {
+            val label = try { pm.getApplicationLabel(app).toString() } catch (_: Throwable) { continue }
+            if (label.equals(q, true) || label.contains(q, true) || q.contains(label, true)) {
+                return app.packageName
+            }
+        }
+        // 包名片段匹配（如输入 "qq" 命中 com.tencent.mobileqq）
+        for (app in installed) {
+            if (app.packageName.contains(q, true)) return app.packageName
+        }
+        return null
+    }
+
+    private fun isPackageInstalled(pkg: String): Boolean = try {
+        context.packageManager.getApplicationInfo(pkg, 0).enabled
+    } catch (_: Throwable) { false }
+
+    private fun launchApp(appName: String): DeviceResult {
+        if (appName.isBlank()) return DeviceResult.fail("应用名为空")
+        val pkg = resolvePackage(appName)
+            ?: return DeviceResult.fail("未找到应用「$appName」。请确认名称，或用 list_packages 查看已安装应用。")
         val service = a11y
-        val ok = service?.launchApp(packageName) ?: shizuku.openApp(packageName).success
-        return if (ok) DeviceResult.ok("已启动 $packageName") else DeviceResult.fail("无法启动 $packageName")
+        val ok = service?.launchApp(pkg) ?: shizuku.openApp(pkg).success
+        return if (ok) DeviceResult.ok("已启动「$appName」（$pkg）") else DeviceResult.fail("无法启动「$appName」（$pkg）")
     }
 
     private fun screenshot(): DeviceResult {

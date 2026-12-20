@@ -83,8 +83,22 @@ class AgentEngine(
         emit(AgentStep.Phase.ROUND, "收到指令：$userInput")
 
         val maxRounds = store.maxRounds.coerceIn(1, 20)
+        // 收敛控制：记录已成功执行的操作指纹，避免「打开 QQ」这类简单指令因重复验证而空转到最大轮数
+        val doneFingerprints = mutableSetOf<String>()
+        var noProgressRounds = 0
         for (round in 1..maxRounds) {
             emit(AgentStep.Phase.ROUND, "第 $round/$maxRounds 轮 · 请求模型")
+            // 连续无进展时，注入强收敛提示，逼迫模型给出最终答复而不是继续调工具
+            if (noProgressRounds >= 2) {
+                history.add(
+                    ChatMessage(
+                        "system",
+                        "【收敛要求】目标操作已经完成或已多次尝试，不要再调用任何工具。" +
+                            "请立即用一句话如实说明已完成的结果；若确实失败则说明原因。这是最后答复，不得再发起工具调用。"
+                    )
+                )
+                emit(AgentStep.Phase.THINKING, "检测到重复操作，要求模型收敛并给出最终答复")
+            }
             // v3.0：视觉开关关闭时不向模型暴露 see_screen，避免无图模型误调用
             val tools = if (store.visionEnabled) ToolDefinitions.definitions
             else ToolDefinitions.definitions.filterNot { it.name == "see_screen" }
@@ -120,6 +134,7 @@ class AgentEngine(
             // 记录 assistant 的工具调用意图
             history.add(ChatMessage("assistant", displayText, toolCalls = calls))
 
+            var roundHadNewAction = false
             for (call in calls) {
                 val args = parseArgs(call.function.arguments)
                 val action = DeviceAction(
@@ -127,6 +142,23 @@ class AgentEngine(
                     args = args,
                     callId = call.id
                 )
+
+                // 重复成功操作短路：同一工具+相同关键参数已成功执行过，直接回填"已完成"，不再真正执行
+                val fingerprint = "${action.name}(${args.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }})"
+                if (doneFingerprints.contains(fingerprint)) {
+                    emit(AgentStep.Phase.RESULT, "跳过重复操作：${action.name}（本轮已成功执行过）")
+                    history.add(
+                        ChatMessage(
+                            role = "tool",
+                            content = gson.toJson(
+                                mapOf("ok" to true, "output" to "该操作已成功执行过，无需重复。请据此直接给出最终答复。", "error" to null)
+                            ),
+                            toolCallId = call.id
+                        )
+                    )
+                    continue
+                }
+
                 val risk = RiskEvaluator.assess(action)
                 emit(AgentStep.Phase.RISK, "工具 ${action.name} · 风险等级：$risk")
 
@@ -165,6 +197,10 @@ class AgentEngine(
                 }
 
                 emit(AgentStep.Phase.RESULT, if (result.success) "成功 · ${result.output}" else "失败 · ${result.error}")
+                if (result.success) {
+                    doneFingerprints.add(fingerprint)
+                    roundHadNewAction = true
+                }
                 // 以 tool 角色回填结果，tool_call_id 对应本次调用
                 history.add(
                     ChatMessage(
@@ -182,12 +218,29 @@ class AgentEngine(
                     )
                 )
             }
+            // 更新无进展计数：本轮有新成功操作则清零，否则累加（触发收敛提示）
+            noProgressRounds = if (roundHadNewAction) 0 else noProgressRounds + 1
         }
 
-        val msg = "已达到最大推理轮数（$maxRounds），任务中止。"
+        // 达到最大轮数：不再抛生硬的"任务中止"，而是让模型基于已有工具结果收尾总结
+        val summary = trySummarize(history, providerManager)
+        val msg = summary ?: "操作已执行，但未能在限定轮数内生成总结。请查看上方步骤了解已完成的动作。"
         emit(AgentStep.Phase.DONE, msg)
         return msg
     }
+
+    /** 用一次不带工具的轻量请求，让模型基于已有结果给出最终答复；失败返回 null */
+    private suspend fun trySummarize(
+        history: MutableList<ChatMessage>,
+        pm: ProviderManager
+    ): String? = try {
+        val messages = history + ChatMessage(
+            "user",
+            "现在请立即停止调用工具，用一句话如实总结刚才已经完成的操作和结果。不要再发起任何工具调用。"
+        )
+        val resp = pm.chat(messages, emptyList())
+        if (!resp.isError && !resp.text.isNullOrBlank()) resp.text else null
+    } catch (_: Throwable) { null }
 
     /**
      * 设备能力 system prompt：明确 AI 能真正操控手机，并规定无原生 function-calling 时的
@@ -200,6 +253,8 @@ class AgentEngine(
         return "【OuA.c 设备能力】你现在连接到一台真实的 Android 手机，可以通过工具真实读取状态、操控界面和系统。" +
             "当用户要求查看电量/网络/设备信息、打开应用或设置、点击/输入、播报、写剪贴板、设置闹钟日历、控制媒体等时，" +
             "你必须调用对应工具去真实执行，绝不能假装完成或编造结果。执行后依据工具返回的结果如实回答。" +
+            "【重要·避免空转】启动应用（launch_app 可直接传中文名如 QQ/微信）、设置开关这类单一操作，工具返回成功后就立刻用一句话答复用户，任务即告完成；" +
+            "绝对不要反复调用 get_foreground_app、read_screen、see_screen 等去验证，也不要重复执行同一个操作。连续验证或重复调用会被系统拦截。" +
             "可用工具：$toolNames。" +
             "若当前模型不支持原生 function calling，请改用下面的文本协议发起工具调用（每行一个，可连续多个）：" +
             "「<<TOOL>>{\"name\":\"工具名\",\"arguments\":{...JSON参数...}}」" +

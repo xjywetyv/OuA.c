@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /** 界面消息 */
 data class UiMessage(
@@ -28,7 +29,9 @@ data class UiMessage(
     val role: Role,
     val text: String,
     /** 工作过程阶段（移植自 Eta 的 AgentEvent 分类） */
-    val phase: Phase = Phase.NONE
+    val phase: Phase = Phase.NONE,
+    /** 是否正在逐字流式输出（用于显示打字光标） */
+    val streaming: Boolean = false
 ) {
     enum class Role { USER, ASSISTANT, LOG, ERROR }
 
@@ -178,7 +181,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val answer = application.agentEngine.run(text)
-                append(UiMessage(role = UiMessage.Role.ASSISTANT, text = answer))
+                // 逐字流式输出：先放一条空消息，再按字符逐步追加，模拟打字机效果
+                val msgId = System.currentTimeMillis()
+                append(UiMessage(id = msgId, role = UiMessage.Role.ASSISTANT, text = "", streaming = true))
+                streamAnswer(msgId, answer)
                 // v3.0 语音播报：开启后自动朗读回复（去掉 Markdown 标记，取前 200 字）
                 if (store.voiceReplyEnabled && answer.isNotBlank()) {
                     val spoken = answer.replace(Regex("```[\\s\\S]*?```"), "代码略")
@@ -192,6 +198,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _running.value = false
                 refreshStatus()
             }
+        }
+    }
+
+    /**
+     * 打字机逐字输出。按字符追加，标点稍作停顿；长文本自适应提速，避免等待过久。
+     * 用户在新消息发出时可点击跳过——这里用 presence 检测，若已有更新消息则直接补全。
+     */
+    private suspend fun streamAnswer(msgId: Long, answer: String) {
+        if (answer.isEmpty()) {
+            updateMessage(msgId) { it.copy(text = "（无内容）", streaming = false) }
+            return
+        }
+        val chars = answer.toCharArray()
+        // 长文本每帧多吐几个字，控制在合理总时长内
+        val chunk = when {
+            chars.size > 1200 -> 8
+            chars.size > 600 -> 5
+            chars.size > 200 -> 3
+            else -> 1
+        }
+        val baseDelay = 18L
+        val sb = StringBuilder()
+        var i = 0
+        while (i < chars.size) {
+            // 若这条消息已被新内容取代（例如清空会话），中止流式
+            if (_messages.value.none { it.id == msgId }) return
+            val end = (i + chunk).coerceAtMost(chars.size)
+            for (k in i until end) sb.append(chars[k])
+            updateMessage(msgId) { it.copy(text = sb.toString(), streaming = true) }
+            i = end
+            // 句末标点停顿更自然
+            val last = chars[end - 1]
+            val pause = if (last == '。' || last == '！' || last == '？' || last == '\n' ||
+                last == '.' || last == '!' || last == '?') baseDelay * 4 else baseDelay
+            delay(pause)
+        }
+        updateMessage(msgId) { it.copy(text = answer, streaming = false) }
+    }
+
+    /** 更新指定 id 的消息 */
+    private fun updateMessage(id: Long, transform: (UiMessage) -> UiMessage) {
+        _messages.value = _messages.value.map { if (it.id == id) transform(it) else it }
+    }
+
+    /** 跳过打字动画：把正在流式的消息一次性补全 */
+    fun skipStreaming() {
+        _messages.value = _messages.value.map { m ->
+            if (m.streaming) m.copy(streaming = false) else m
         }
     }
 

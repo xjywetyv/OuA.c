@@ -1,16 +1,11 @@
 package com.ouac.app.ui
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
-import android.view.ViewGroup
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,9 +14,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,10 +39,6 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Extension
@@ -83,33 +71,25 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ouac.app.device.RiskLevel
-import com.ouac.app.ui.theme.AppFonts
 import com.ouac.app.ui.theme.EtaColors
 import com.ouac.app.ui.theme.OuACTheme
 import com.ouac.app.ui.theme.StatusColors
@@ -731,6 +711,7 @@ private fun TimelineRow(step: UiMessage, isLast: Boolean) {
 
 @Composable
 private fun UserBubble(text: String) {
+    val hasCodeBlock = remember(text) { CodeHighlighter.parseMessage(text).any { it is CodeHighlighter.Block.Code } }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Card(
             shape = RoundedCornerShape(18.dp, 18.dp, 5.dp, 18.dp),
@@ -740,247 +721,26 @@ private fun UserBubble(text: String) {
             ),
             modifier = Modifier.fillMaxWidth(0.85f)
         ) {
-            Text(text, modifier = Modifier.padding(12.dp), fontSize = 15.sp)
+            if (hasCodeBlock) {
+                // 用户消息里若含代码块，同样复用聊天富文本组件（高亮 + 运行）
+                RichMessageText(
+                    text = text,
+                    modifier = Modifier.padding(10.dp),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            } else {
+                Text(text, modifier = Modifier.padding(12.dp), fontSize = 15.sp)
+            }
         }
     }
 }
 
-/** Eta 风格：助手回复不带气泡；文本直接排版，代码块用科技风卡片渲染 */
+/** Eta 风格：助手回复不带气泡；直接复用聊天富文本组件（文本 + 代码块卡片） */
 @Composable
 private fun AssistantBubble(text: String) {
-    val blocks = remember(text) { CodeHighlighter.parseMessage(text) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 2.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        blocks.forEach { block ->
-            when (block) {
-                is CodeHighlighter.Block.Text -> {
-                    if (block.content.isNotBlank()) {
-                        Text(
-                            block.content,
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            lineHeight = 23.sp,
-                            fontFamily = AppFonts.Default,
-                            modifier = Modifier.fillMaxWidth().animateContentSize()
-                        )
-                    }
-                }
-                is CodeHighlighter.Block.Code -> CodeBlockCard(block.lang, block.code)
-            }
-        }
-    }
-}
-
-/** 科技风代码块卡片：斜线纹理头 + 语法高亮 + 复制/预览/运行 */
-@Composable
-private fun CodeBlockCard(lang: String, code: String) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val app = context.applicationContext as com.ouac.app.OuAApplication
-    val hScroll = rememberScrollState()
-
-    var copied by remember { mutableStateOf(false) }
-    var running by remember { mutableStateOf(false) }
-    var runResult by remember { mutableStateOf<CodeRunner.RunResult?>(null) }
-    var showPreview by remember { mutableStateOf(false) }
-    var expandedOutput by remember { mutableStateOf(true) }
-
-    val canRun = CodeRunner.canRun(lang)
-    val canPreview = CodeRunner.canPreview(lang)
-    val diagColor = Color(0xFF1F6FEB)
-
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF0D1117)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column {
-            // 科技风斜线纹理头部
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(34.dp)
-                    .drawBehind {
-                        drawRect(Color(0xFF161B22))
-                        val step = 14f
-                        var x = -size.height
-                        while (x < size.width) {
-                            drawLine(
-                                color = diagColor.copy(alpha = 0.22f),
-                                start = Offset(x, size.height),
-                                end = Offset(x + size.height, 0f),
-                                strokeWidth = 1.5f
-                            )
-                            x += step
-                        }
-                    }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        if (lang.isBlank()) "CODE" else lang.uppercase(),
-                        fontFamily = AppFonts.Mono,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF79C0FF)
-                    )
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("code", code))
-                        copied = true
-                        scope.launch {
-                            kotlinx.coroutines.delay(1200)
-                            copied = false
-                        }
-                    }, modifier = Modifier.size(30.dp)) {
-                        Icon(
-                            Icons.Default.ContentCopy, contentDescription = "复制代码",
-                            tint = if (copied) Color(0xFF7EE787) else Color(0xFF8B949E),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    if (canPreview) {
-                        IconButton(onClick = { showPreview = true }, modifier = Modifier.size(30.dp)) {
-                            Icon(
-                                Icons.Default.Visibility, contentDescription = "预览 HTML",
-                                tint = Color(0xFFD2A8FF), modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                    if (canRun) {
-                        IconButton(
-                            onClick = {
-                                if (!running) {
-                                    running = true
-                                    runResult = null
-                                    scope.launch {
-                                        runResult = CodeRunner.run(app.deviceController.distro(), lang, code)
-                                        expandedOutput = true
-                                        running = false
-                                    }
-                                }
-                            },
-                            modifier = Modifier.size(30.dp),
-                            enabled = !running
-                        ) {
-                            if (running) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp), strokeWidth = 2.dp,
-                                    color = Color(0xFF7EE787)
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.PlayArrow, contentDescription = "运行代码",
-                                    tint = Color(0xFF7EE787), modifier = Modifier.size(17.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 高亮代码（等宽内置字体，可横向滚动）
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(hScroll)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Text(
-                    text = CodeHighlighter.highlight(code, lang),
-                    fontFamily = AppFonts.Mono,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    style = TextStyle(color = CodeHighlighter.Colors.Plain)
-                )
-            }
-
-            // 运行结果折叠区
-            runResult?.let { result ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF010409))
-                        .clickable { expandedOutput = !expandedOutput }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (result.success) "● 运行完成" else "● 运行失败",
-                            fontFamily = AppFonts.Mono, fontSize = 11.sp,
-                            color = if (result.success) Color(0xFF7EE787) else Color(0xFFFF7B72)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "${result.elapsedMs} ms", fontFamily = AppFonts.Mono,
-                            fontSize = 10.sp, color = Color(0xFF6E7681)
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Icon(
-                            if (expandedOutput) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = null, tint = Color(0xFF6E7681), modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    if (expandedOutput) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            result.output,
-                            fontFamily = AppFonts.Mono, fontSize = 11.sp,
-                            lineHeight = 16.sp, color = Color(0xFFC9D1D9)
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    if (showPreview) {
-        HtmlPreviewDialog(html = CodeRunner.wrapHtmlForPreview(code), onDismiss = { showPreview = false })
-    }
-}
-
-/** 内置 WebView 的 HTML 预览弹窗 */
-@Composable
-private fun HtmlPreviewDialog(html: String, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("HTML 预览", fontFamily = AppFonts.Mono, fontWeight = FontWeight.Bold) },
-        text = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(360.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White)
-            ) {
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.loadWithOverviewMode = true
-                            settings.useWideViewPort = true
-                            webViewClient = WebViewClient()
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                            loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+    RichMessageText(
+        text = text,
+        modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
     )
 }
 

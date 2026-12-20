@@ -8,11 +8,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.material3.LocalTextStyle
 import androidx.core.view.WindowCompat
 
 // 兼容旧代码引用的品牌色
@@ -72,7 +76,14 @@ fun OuACTheme(
     }
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+        typography = Typography
+    ) {
+        // 全局兜底：任何未显式指定 fontFamily 的 Text 都强制走内置字体，
+        // 避免个别组件漏写时回退到系统字体。已显式指定的不受影响。
+        CompositionLocalProvider(
+            LocalTextStyle provides TextStyle(fontFamily = AppFonts.Default)
+        ) {
+            content()
+        }
+    }
 }

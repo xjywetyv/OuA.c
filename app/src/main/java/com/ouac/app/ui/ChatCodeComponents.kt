@@ -122,7 +122,7 @@ fun RichMessageText(
                             color = color,
                             lineHeight = lineHeight,
                             fontFamily = AppFonts.Default,
-                            modifier = Modifier.fillMaxWidth().animateContentSize()
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }

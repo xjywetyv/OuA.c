@@ -72,7 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import com.ouac.app.ui.theme.AppFonts
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -317,7 +317,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         Text(
                             report.ifBlank { "暂无调用记录" },
                             modifier = Modifier.padding(12.dp),
-                            fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp
+                            fontFamily = AppFonts.Mono, fontSize = 12.sp, lineHeight = 18.sp
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -352,7 +352,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "Eta 仓库：https://github.com/Mangi-11/Eta\n许可证：GNU GPL v3.0",
-                        fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 11.sp, fontFamily = AppFonts.Mono, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     TextButton(onClick = { showAbout = !showAbout }) {
                         Text(if (showAbout) "收起法律与隐私声明" else "查看法律与隐私声明")

@@ -25,7 +25,7 @@ import java.io.File
 @Suppress("DEPRECATION")
 class DeviceController(private val context: Context) {
 
-    private val shizuku = ShizukuController()
+    private val shizuku = ShizukuController(context.packageName)
     private val a11y: OuAAccessibilityService? get() = OuAAccessibilityService.instance
     private val memory by lazy { MemoryStore.get(context) }
     private val schedule by lazy { ScheduledTaskStore.get(context) }

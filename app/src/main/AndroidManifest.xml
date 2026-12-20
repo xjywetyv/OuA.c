@@ -73,6 +73,19 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
+        <!-- 桌面小组件：问候/时间/电量 + 4 个快捷入口 -->
+        <receiver
+            android:name=".widget.OuAWidgetProvider"
+            android:exported="true"
+            android:label="OuA.c 助手">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+
         <!-- Shizuku Provider：与 Shizuku 服务通信的桥 -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

@@ -113,6 +113,24 @@ object CodeHighlighter {
         else -> null
     }
 
+    /** 已编译正则缓存：避免代码块每次重组都重新编译（卡顿主因之一） */
+    private val regexCache = mutableMapOf<String, Regex>()
+
+    private fun cachedRegex(lang: String): Regex {
+        val key = normalizeLang(lang)
+        return regexCache[key] ?: buildRegex(profile(key)).also { regexCache[key] = it }
+    }
+
+    /** 高亮结果缓存：相同 code+lang 直接复用 AnnotatedString（滚动重组时热点） */
+    private val highlightCache = object : LinkedHashMap<Pair<String, String>, AnnotatedString>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, String>, AnnotatedString>?): Boolean = size > 128
+    }
+
+    /** 代码块拆分缓存：相同文本避免重复跑正则 */
+    private val parseCache = object : LinkedHashMap<String, List<Block>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Block>>?): Boolean = size > 128
+    }
+
     private fun buildRegex(p: LangProfile): Regex {
         val parts = mutableListOf<String>()
         p.blockComment?.let { (a, b) -> parts.add("(?<comment>${Regex.escape(a)}[\\s\\S]*?${Regex.escape(b)})") }
@@ -134,11 +152,12 @@ object CodeHighlighter {
         return Regex(parts.joinToString("|"), RegexOption.MULTILINE)
     }
 
-    /** 对源码做语法高亮 */
+    /** 对源码做语法高亮（带缓存） */
     fun highlight(code: String, lang: String): AnnotatedString {
-        val p = profile(normalizeLang(lang))
-        val regex = buildRegex(p)
-        return buildAnnotatedString {
+        val key = code to normalizeLang(lang)
+        highlightCache[key]?.let { return it }
+        val regex = cachedRegex(lang)
+        val result = buildAnnotatedString {
             var last = 0
             for (m in regex.findAll(code)) {
                 val start = m.range.first
@@ -160,6 +179,8 @@ object CodeHighlighter {
             }
             if (last < code.length) append(code.substring(last))
         }
+        highlightCache[key] = result
+        return result
     }
 
     /** 消息内容拆分为：普通文本段与代码块段 */
@@ -169,6 +190,7 @@ object CodeHighlighter {
     }
 
     fun parseMessage(text: String): List<Block> {
+        parseCache[text]?.let { return it }
         val result = mutableListOf<Block>()
         val regex = Regex("```([\\w+#.-]*)[ \\t]*\\n?([\\s\\S]*?)```")
         var last = 0
@@ -183,6 +205,7 @@ object CodeHighlighter {
         }
         if (last < text.length) result.add(Block.Text(text.substring(last)))
         if (result.isEmpty()) result.add(Block.Text(text))
+        parseCache[text] = result
         return result
     }
 }

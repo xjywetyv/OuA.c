@@ -1,8 +1,10 @@
 package com.ouac.app.ui
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
@@ -81,7 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import com.ouac.app.ui.theme.AppFonts
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,6 +105,19 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { }
 
+    /** 接收首页快捷磁贴发出的指令（深度思考 / 联网搜索），直接执行而非塞文本 */
+    private val shortcutReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!::vm.isInitialized) return
+            val command = when (intent.action) {
+                "com.ouac.app.ACTION_WEB_SEARCH_SHORTCUT" -> "请联网搜索：帮我就用户接下来指定的主题联网搜索并总结要点"
+                "com.ouac.app.ACTION_DEEP_THINK_SHORTCUT" -> "请深度思考：对我接下来的问题进行深入、分步的分析"
+                else -> null
+            } ?: return
+            vm.send(command)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -114,6 +129,16 @@ class MainActivity : ComponentActivity() {
         }
 
         vm = ViewModelProvider(this)[MainViewModel::class.java]
+
+        // 注册首页快捷磁贴指令接收器
+        val filter = IntentFilter().apply {
+            addAction("com.ouac.app.ACTION_WEB_SEARCH_SHORTCUT")
+            addAction("com.ouac.app.ACTION_DEEP_THINK_SHORTCUT")
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, shortcutReceiver, filter,
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
         val needed = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE)
@@ -143,6 +168,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::vm.isInitialized) vm.refreshStatus()
+    }
+
+    override fun onDestroy() {
+        try { unregisterReceiver(shortcutReceiver) } catch (_: Throwable) { }
+        super.onDestroy()
     }
 }
 
@@ -252,13 +282,13 @@ fun ChatScreen(vm: MainViewModel) {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             SuggestChip("深度思考", EtaColors.Blue) {
-                                input = "请深度思考：" + input
+                                if (!running) vm.send("请深度思考：对我接下来的问题进行深入、分步的分析")
                             }
                             SuggestChip("全部技能", EtaColors.Green) {
                                 context.startActivity(Intent(context, SkillsActivity::class.java))
                             }
                             SuggestChip("联网搜索", EtaColors.Amber) {
-                                input = "请联网搜索：" + input
+                                if (!running) vm.send("请联网搜索：帮我就用户接下来指定的主题联网搜索并总结要点")
                             }
                             SuggestChip("沙盒终端", EtaColors.Purple) {
                                 context.startActivity(Intent(context, SandboxActivity::class.java))
@@ -312,19 +342,6 @@ fun ChatScreen(vm: MainViewModel) {
                     onA11yClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                 )
 
-                if (messages.size == 1) {
-                    // 空状态：欢迎语 + 快捷提问（Eta 首页那种清爽留白）
-                    WelcomeHint(
-                        suggestions = listOf(
-                            "检查一下我的设备状态",
-                            "列出所有可用技能",
-                            "联网搜索今天的科技新闻",
-                            "打开设置并调低亮度"
-                        ),
-                        onPick = sendMessage
-                    )
-                }
-
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -333,6 +350,34 @@ fun ChatScreen(vm: MainViewModel) {
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // 首页小组件（仅空会话显示）：问候时间卡 + 快捷磁贴 + 设备状态卡 + 欢迎语
+                    if (messages.size == 1) {
+                        item(key = "home_widgets") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                GreetingWidget()
+                                QuickTilesWidget(
+                                    onNewChat = { vm.clearChat() },
+                                    onSkills = { context.startActivity(Intent(context, SkillsActivity::class.java)) },
+                                    onSandbox = { context.startActivity(Intent(context, SandboxActivity::class.java)) },
+                                    onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java)) }
+                                )
+                                DeviceStatusWidget(
+                                    shizuku = shizuku,
+                                    a11y = a11y,
+                                    onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java)) }
+                                )
+                                WelcomeHint(
+                                    suggestions = listOf(
+                                        "检查一下我的设备状态",
+                                        "列出所有可用技能",
+                                        "联网搜索今天的科技新闻",
+                                        "打开设置并调低亮度"
+                                    ),
+                                    onPick = sendMessage
+                                )
+                            }
+                        }
+                    }
                     items(
                         grouped,
                         key = {
@@ -627,7 +672,7 @@ private fun WorkProcessTimeline(steps: List<UiMessage>) {
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth().animateContentSize()
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)) {
             Row(
@@ -702,7 +747,7 @@ private fun TimelineRow(step: UiMessage, isLast: Boolean) {
         Text(
             step.text,
             fontSize = 12.sp,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = AppFonts.Mono,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(bottom = 8.dp, top = 2.dp).weight(1f)
         )
@@ -776,7 +821,7 @@ private fun LogLine(text: String) {
         Text(
             text,
             fontSize = 12.sp,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = AppFonts.Mono,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -822,7 +867,7 @@ private fun ApprovalDialog(request: UiApproval, onDecide: (Boolean, Boolean) -> 
                     Text(
                         request.describe,
                         modifier = Modifier.padding(12.dp),
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = AppFonts.Mono,
                         fontSize = 13.sp
                     )
                 }

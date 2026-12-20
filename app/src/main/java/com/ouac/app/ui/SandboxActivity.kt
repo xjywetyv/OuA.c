@@ -58,7 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import com.ouac.app.ui.theme.AppFonts
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -192,7 +192,7 @@ private fun TerminalTab(sandbox: SandboxEngine, green: Color, dim: Color) {
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             items(lines) { line ->
-                Text(line.text, color = line.color, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Text(line.text, color = line.color, fontSize = 12.sp, fontFamily = AppFonts.Mono)
             }
         }
         Row(
@@ -205,10 +205,10 @@ private fun TerminalTab(sandbox: SandboxEngine, green: Color, dim: Color) {
                 value = inputState.value,
                 onValueChange = { newValue: String -> inputState.value = newValue },
                 modifier = Modifier.weight(1f).height(56.dp),
-                placeholder = { Text("输入命令…", fontFamily = FontFamily.Monospace) },
+                placeholder = { Text("输入命令…", fontFamily = AppFonts.Mono) },
                 singleLine = true,
                 textStyle = androidx.compose.ui.text.TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = AppFonts.Mono,
                     color = MaterialTheme.colorScheme.onSurface
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -276,7 +276,7 @@ private fun FileTab(sandbox: SandboxEngine, dim: Color) {
         Text("根目录：${sandbox.root.absolutePath}", fontSize = 10.sp, color = dim)
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("路径：/$path", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            Text("路径：/$path", fontSize = 12.sp, fontFamily = AppFonts.Mono)
             Spacer(Modifier.weight(1f))
             if (path.isNotBlank()) {
                 Text("↑ 上级", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
@@ -346,7 +346,7 @@ private fun AuditTab(sandbox: SandboxEngine, dim: Color) {
             ) {
                 items(logs) { log ->
                     Text(
-                        log, fontSize = 10.sp, fontFamily = FontFamily.Monospace,
+                        log, fontSize = 10.sp, fontFamily = AppFonts.Mono,
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))

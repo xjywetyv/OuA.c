@@ -10,7 +10,7 @@ import rikka.shizuku.Shizuku
  * Shizuku 是开源项目，通过 ADB 或 Root 授权，无需 Root 也能获得 adb 级权限。
  * 13.x 版本需通过 binder 的 IShizukuService.newProcess 创建远程进程。
  */
-class ShizukuController {
+class ShizukuController(private val packageName: String = "") {
 
     /** Shizuku 连接状态：用于引导页/设置页精确提示，替代旧的「是否 Root」判断 */
     enum class Status {
@@ -81,19 +81,22 @@ class ShizukuController {
                 "TERM=xterm"
             ) else null
             val cwd: String? = if (isolated) sandboxRoot else null
-            val process = service.newProcess(arrayOf("sh", "-c", command), env, cwd)
-                ?: return DeviceResult.fail("无法创建远程进程")
+            val argv = arrayOf("sh", "-c", command)
+            var result = runProcess(service, argv, env, cwd)
+            if (result.first == 0) return DeviceResult.ok(result.second.ifBlank { "命令执行成功（无输出）" })
 
-            val output = readAll(process.inputStream)
-            val error = readAll(process.errorStream)
-            val code = try { process.waitFor() } catch (_: Throwable) { -1 }
-            try { process.destroy() } catch (_: Throwable) { }
-
-            if (code == 0 && error.isBlank()) {
-                DeviceResult.ok(output.ifBlank { "命令执行成功（无输出）" })
-            } else {
-                DeviceResult.fail("退出码 $code：${error.ifBlank { output }.take(400)}")
+            // shell 进不了 app 私有目录时，用 run-as 以 app uid 重试（debug 包可用）
+            if (packageName.isNotBlank() && isPermissionError(result.third)) {
+                val cd = if (sandboxRoot != null) "cd '$sandboxRoot' 2>/dev/null && " else ""
+                val wrapped = arrayOf(
+                    "/system/bin/run-as", packageName, "sh", "-c", cd + command
+                )
+                result = runProcess(service, wrapped, null, null)
+                if (result.first == 0) return DeviceResult.ok(result.second.ifBlank { "命令执行成功（无输出）" })
             }
+
+            val detail = result.third.ifBlank { result.second }.take(400)
+            DeviceResult.fail("退出码 ${result.first}：$detail")
         } catch (e: Throwable) {
             DeviceResult.fail("Shizuku 执行失败：${e.javaClass.simpleName}: ${e.message}")
         }
@@ -118,21 +121,55 @@ class ShizukuController {
             val binder = Shizuku.getBinder()
                 ?: return DeviceResult.fail("Shizuku 服务未连接")
             val service = IShizukuService.Stub.asInterface(binder)
-            val process = service.newProcess(argv, env, cwd)
-                ?: return DeviceResult.fail("无法创建远程进程（proot 启动失败）")
-            val output = readAll(process.inputStream)
-            val error = readAll(process.errorStream)
-            val code = try { process.waitFor() } catch (_: Throwable) { -1 }
-            try { process.destroy() } catch (_: Throwable) { }
-            if (code == 0) {
-                DeviceResult.ok(output.ifBlank { "命令执行成功（无输出）" })
-            } else {
-                val detail = error.ifBlank { output }.take(600)
-                DeviceResult.fail("退出码 $code：$detail")
+
+            // 1) 先按 shell 身份直接执行
+            var result = runProcess(service, argv, env, cwd)
+            if (result.first == 0) return DeviceResult.ok(result.second.ifBlank { "命令执行成功（无输出）" })
+
+            // 2) shell 无法访问 app 私有目录（Permission denied）时，用 run-as 以 app uid 重试。
+            //    debug 包（debuggable）支持 run-as，可访问私有目录里的 proot 二进制与 rootfs。
+            if (packageName.isNotBlank() && isPermissionError(result.third)) {
+                val wrapped = wrapWithRunAs(argv, env)
+                result = runProcess(service, wrapped, null, null)
+                if (result.first == 0) return DeviceResult.ok(result.second.ifBlank { "命令执行成功（无输出）" })
             }
+
+            val detail = result.third.ifBlank { result.second }.take(600)
+            DeviceResult.fail("退出码 ${result.first}：$detail")
         } catch (e: Throwable) {
             DeviceResult.fail("proot 执行失败：${e.javaClass.simpleName}: ${e.message}")
         }
+    }
+
+    /** 真正调用 newProcess 并收集输出：返回 (退出码, stdout, stderr) */
+    private fun runProcess(
+        service: IShizukuService,
+        argv: Array<String>,
+        env: Array<String>?,
+        cwd: String?
+    ): Triple<Int, String, String> {
+        val process = service.newProcess(argv, env, cwd)
+            ?: return Triple(-1, "", "无法创建远程进程")
+        val output = readAll(process.inputStream)
+        val error = readAll(process.errorStream)
+        val code = try { process.waitFor() } catch (_: Throwable) { -1 }
+        try { process.destroy() } catch (_: Throwable) { }
+        return Triple(code, output, error)
+    }
+
+    private fun isPermissionError(text: String): Boolean =
+        text.contains("Permission denied", true) || text.contains("denied", true) ||
+            text.contains("not found", true) || text.contains("No such file", true)
+
+    /** 用 run-as <pkg> env KEY=VALUE ... 包装，使命令以 app uid 运行并保留环境 */
+    private fun wrapWithRunAs(argv: Array<String>, env: Array<String>?): Array<String> {
+        val cmd = mutableListOf("/system/bin/run-as", packageName)
+        if (!env.isNullOrEmpty()) {
+            cmd.add("/system/bin/env")
+            cmd.addAll(env)
+        }
+        cmd.addAll(argv)
+        return cmd.toTypedArray()
     }
 
     fun installApk(path: String) = execute("pm install -r '$path'")

@@ -19,4 +19,5 @@
     <string name="base_url_label">Base URL</string>
     <string name="model_label">模型</string>
     <string name="save">保存</string>
+    <string name="widget_description">OuA.c 本机助手：快捷发起对话、打开技能中心与 AI 沙盒</string>
 </resources>

@@ -12,10 +12,28 @@ import rikka.shizuku.Shizuku
  */
 class ShizukuController {
 
+    /** Shizuku 连接状态：用于引导页/设置页精确提示，替代旧的「是否 Root」判断 */
+    enum class Status {
+        NOT_INSTALLED,   // 未安装 Shizuku
+        NOT_RUNNING,     // 已安装但服务未启动（未通过 ADB/Root 激活）
+        NEED_PERMISSION, // 服务已连接但未授权给本 App
+        READY            // 已授权，可执行高权限命令
+    }
+
     fun isAvailable(): Boolean = try {
         Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     } catch (_: Throwable) {
         false
+    }
+
+    fun status(): Status = try {
+        when {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED -> Status.READY
+            Shizuku.getBinder() != null -> Status.NEED_PERMISSION
+            else -> Status.NOT_RUNNING
+        }
+    } catch (_: Throwable) {
+        Status.NOT_RUNNING
     }
 
     fun requestPermission(requestCode: Int, listener: Shizuku.OnRequestPermissionResultListener) {
@@ -32,8 +50,21 @@ class ShizukuController {
         }
     }
 
-    /** 执行 shell 命令并返回输出 */
-    fun execute(command: String): DeviceResult {
+    /** 执行 shell 命令并返回输出（默认在应用沙盒根目录运行） */
+    fun execute(command: String): DeviceResult =
+        executeWithEnv(command, sandboxRoot = null, isolated = false)
+
+    /**
+     * 在隔离环境中执行 shell 命令（AI 沙盒核心）。
+     * @param command 待执行命令
+     * @param sandboxRoot 沙盒根目录，命令的 cwd 会被限定在此；null 表示不隔离
+     * @param isolated 是否使用最小化环境变量（隔离 PATH/HOME/TMPDIR）
+     */
+    fun executeWithEnv(
+        command: String,
+        sandboxRoot: String?,
+        isolated: Boolean
+    ): DeviceResult {
         if (!isAvailable()) {
             return DeviceResult.fail("Shizuku 未授权。请先在设置中连接 Shizuku。")
         }
@@ -41,7 +72,16 @@ class ShizukuController {
             val binder = Shizuku.getBinder()
                 ?: return DeviceResult.fail("Shizuku 服务未连接")
             val service = IShizukuService.Stub.asInterface(binder)
-            val process = service.newProcess(arrayOf("sh", "-c", command), null, null)
+            // newProcess(cmd, env, cwd)：隔离时注入最小环境并把工作目录锁在沙盒内
+            val env: Array<String>? = if (isolated && sandboxRoot != null) arrayOf(
+                "PATH=/system/bin:/system/xbin:/vendor/bin",
+                "HOME=$sandboxRoot",
+                "TMPDIR=$sandboxRoot/tmp",
+                "SHELL=/system/bin/sh",
+                "TERM=xterm"
+            ) else null
+            val cwd: String? = if (isolated) sandboxRoot else null
+            val process = service.newProcess(arrayOf("sh", "-c", command), env, cwd)
                 ?: return DeviceResult.fail("无法创建远程进程")
 
             val output = readAll(process.inputStream)
@@ -58,6 +98,10 @@ class ShizukuController {
             DeviceResult.fail("Shizuku 执行失败：${e.javaClass.simpleName}: ${e.message}")
         }
     }
+
+    /** 执行一条「仅限沙盒内」的安全命令（供沙盒引擎调用） */
+    fun executeInSandbox(command: String, sandboxRoot: String): DeviceResult =
+        executeWithEnv(command, sandboxRoot, isolated = true)
 
     fun installApk(path: String) = execute("pm install -r '$path'")
 

@@ -87,6 +87,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _pureBlack = MutableStateFlow(store.pureBlack)
     val pureBlack: StateFlow<Boolean> = _pureBlack.asStateFlow()
 
+    private val _sandboxEnabled = MutableStateFlow(store.sandboxEnabled)
+    val sandboxEnabled: StateFlow<Boolean> = _sandboxEnabled.asStateFlow()
+
     init {
         refreshStatus()
         viewModelScope.launch {
@@ -137,6 +140,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setPureBlack(enabled: Boolean) {
         _pureBlack.value = enabled
         store.pureBlack = enabled
+    }
+
+    fun setSandboxEnabled(enabled: Boolean) {
+        _sandboxEnabled.value = enabled
+        store.sandboxEnabled = enabled
+        application.agentEngine.clearHistory()
+        showToast(if (enabled) "AI 沙盒已开启（新会话生效）" else "AI 沙盒已关闭（新会话生效）")
     }
 
     fun send(text: String) {

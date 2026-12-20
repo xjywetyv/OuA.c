@@ -46,8 +46,13 @@ class AgentEngine(
     val events = _events.asSharedFlow()
 
     suspend fun run(userInput: String): String {
-        // Eta 设计：会话开始时注入长期记忆作为 system 上下文（仅注入一次）
+        // 会话开始时注入 system 上下文（仅一次）：
+        //  1) 沙盒能力说明——告知 AI 执行边界（安全关键）
+        //  2) 长期记忆（Eta 设计）
         if (history.none { it.role == "system" }) {
+            if (store.sandboxEnabled) {
+                history.add(ChatMessage("system", deviceController.sandbox().capabilityPrompt()))
+            }
             val memoryMd = deviceController.memoryStore().exportMarkdown()
             if (memoryMd.isNotBlank() && !memoryMd.startsWith("（暂无")) {
                 history.add(ChatMessage("system", "以下是关于用户的长期记忆，请在回答时参考：\n$memoryMd"))

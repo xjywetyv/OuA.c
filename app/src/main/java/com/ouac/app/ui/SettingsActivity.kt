@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,6 +48,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -111,6 +113,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val accentSeed by vm.accentSeed.collectAsStateWithLifecycle()
     val paletteStyle by vm.paletteStyle.collectAsStateWithLifecycle()
     val pureBlack by vm.pureBlack.collectAsStateWithLifecycle()
+    val sandboxEnabled by vm.sandboxEnabled.collectAsStateWithLifecycle()
 
     // 服务商列表用版本号触发刷新（Repository 直接读 Store）
     var refreshKey by remember { mutableStateOf(0) }
@@ -218,6 +221,30 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("纯黑背景（AMOLED 省电）", modifier = Modifier.weight(1f))
                     Switch(checked = pureBlack, onCheckedChange = { vm.setPureBlack(it) })
+                }
+            }
+
+            // AI 沙盒
+            SectionCard(
+                icon = Icons.Default.Terminal,
+                title = "AI 执行沙盒",
+                subtitle = "受限环境 · 路径隔离 · 危险拦截 · 全程审计"
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("启用沙盒（推荐）", modifier = Modifier.weight(1f))
+                    Switch(checked = sandboxEnabled, onCheckedChange = { vm.setSandboxEnabled(it) })
+                }
+                Text(
+                    "开启后，AI 的 shell 命令在应用私有目录的隔离环境中执行，禁止访问系统敏感路径，危险命令会被自动拦截，所有命令写入审计日志。关闭则命令直接经 Shizuku 执行（不推荐）。",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { context.startActivity(android.content.Intent(context, com.ouac.app.ui.SandboxActivity::class.java)) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("打开沙盒终端 / 文件 / 审计")
                 }
             }
 

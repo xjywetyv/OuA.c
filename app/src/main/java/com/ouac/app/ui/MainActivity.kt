@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -104,6 +105,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // 首次启动先走引导页，完成授权后才进入主界面
+        if (!(application as com.ouac.app.OuAApplication).store.onboardingDone) {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+            finish()
+            return
+        }
+
         vm = ViewModelProvider(this)[MainViewModel::class.java]
 
         val needed = mutableListOf<String>()
@@ -194,6 +203,9 @@ fun ChatScreen(vm: MainViewModel) {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { context.startActivity(Intent(context, SandboxActivity::class.java)) }) {
+                        Icon(Icons.Default.Terminal, contentDescription = "AI 沙盒")
+                    }
                     IconButton(onClick = { context.startActivity(Intent(context, SettingsActivity::class.java)) }) {
                         Icon(Icons.Default.Settings, contentDescription = "设置")
                     }

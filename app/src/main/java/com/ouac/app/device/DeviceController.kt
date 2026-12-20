@@ -9,6 +9,7 @@ import android.os.Environment
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import com.ouac.app.agent.memory.MemoryStore
+import com.ouac.app.agent.sandbox.SandboxEngine
 import com.ouac.app.agent.scheduler.ScheduledTaskStore
 import com.ouac.app.agent.skill.SkillsCatalog
 import com.ouac.app.agent.web.WebSearch
@@ -27,12 +28,22 @@ class DeviceController(private val context: Context) {
     private val a11y: OuAAccessibilityService? get() = OuAAccessibilityService.instance
     private val memory by lazy { MemoryStore.get(context) }
     private val schedule by lazy { ScheduledTaskStore.get(context) }
+    private val sandbox by lazy { SandboxEngine.get(context, this) }
+
+    fun sandbox(): SandboxEngine = sandbox
 
     fun isAccessibilityReady(): Boolean = a11y != null
     fun isShizukuReady(): Boolean = shizuku.isAvailable()
 
     fun memoryStore(): MemoryStore = memory
     fun scheduleStore(): ScheduledTaskStore = schedule
+
+    /** 供 AI 沙盒引擎调用：在隔离环境中执行命令 */
+    fun executeInSandbox(command: String, sandboxRoot: String): DeviceResult =
+        shizuku.executeInSandbox(command, sandboxRoot)
+
+    /** Shizuku 授权状态细分 */
+    fun shizukuStatus(): ShizukuController.Status = shizuku.status()
 
     suspend fun execute(action: DeviceAction): DeviceResult {
         val a = action.args
@@ -74,7 +85,33 @@ class DeviceController(private val context: Context) {
             "click" -> click(int("x"), int("y"))
             "swipe" -> swipe(int("x1"), int("y1"), int("x2"), int("y2"), int("duration", 300).toLong())
             "input_text" -> inputText(str("text"))
-            "shell" -> shizuku.execute(str("command"))
+            "shell" -> {
+                // AI 的 shell 命令统一走沙盒：危险拦截 + 路径隔离 + 审计
+                val r = sandbox.execute(str("command"))
+                if (r.blocked) DeviceResult.fail(r.reason)
+                else if (r.success) DeviceResult.ok(r.output)
+                else DeviceResult.fail(r.output)
+            }
+            "sandbox_ls" -> {
+                val entries = sandbox.listDir(str("path"))
+                DeviceResult.ok(
+                    if (entries.isEmpty()) "（空目录）"
+                    else entries.joinToString("\n") { "${if (it.isDir) "📁" else "📄"} ${it.name}${if (!it.isDir) " (${it.size}B)" else ""}" }
+                )
+            }
+            "sandbox_read" -> DeviceResult.ok(
+                sandbox.readFile(str("path")) ?: "文件不存在或无法读取：${str("path")}"
+            )
+            "sandbox_write" -> {
+                val ok = sandbox.writeFile(str("path"), str("content"))
+                if (ok) DeviceResult.ok("已写入沙盒文件：${str("path")}")
+                else DeviceResult.fail("写入失败：${str("path")}")
+            }
+            "sandbox_audit" -> {
+                val logs = sandbox.auditLog(50)
+                val text = if (logs.isEmpty()) "暂无审计记录" else logs.joinToString("\n")
+                DeviceResult.ok(text)
+            }
             "install_apk" -> shizuku.installApk(str("path"))
             "uninstall_app" -> shizuku.uninstallApp(str("package"))
             "make_call" -> makeCall(str("number"))

@@ -70,6 +70,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("pure_black", false)
         set(value) = prefs.edit().putBoolean("pure_black", value).apply()
 
+    /** 首次启动引导是否已完成 */
+    var onboardingDone: Boolean
+        get() = prefs.getBoolean("onboarding_done", false)
+        set(value) = prefs.edit().putBoolean("onboarding_done", value).apply()
+
+    /** 沙盒是否启用（AI 的 shell 命令在隔离环境执行） */
+    var sandboxEnabled: Boolean
+        get() = prefs.getBoolean("sandbox_enabled", true)
+        set(value) = prefs.edit().putBoolean("sandbox_enabled", value).apply()
+
     /** 危险操作是否允许「本次会话始终允许」（内存态，不持久化更安全） */
     @Volatile
     var sessionAllowAll: Boolean = false

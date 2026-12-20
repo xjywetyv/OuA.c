@@ -219,13 +219,46 @@ object ToolDefinitions {
             ), RiskLevel.MODERATE
         ),
 
+        // ---------- 沙盒工具（在隔离环境内执行，安全可控） ----------
+        Tool(
+            ToolDefinition(
+                "sandbox_ls",
+                "列出 AI 沙盒虚拟文件系统中某个目录的内容。path 为相对沙盒根的路径，可为空表示根目录。",
+                schema(mapOf("path" to p("string", "相对路径，如 workspace 或 home")), listOf())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "sandbox_read",
+                "读取 AI 沙盒内一个文本文件的内容。path 为相对沙盒根的路径。",
+                schema(mapOf("path" to p("string", "相对路径")), listOf("path"))
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "sandbox_write",
+                "在 AI 沙盒内写入一个文本文件（仅沙盒内，不影响真机文件系统）。",
+                schema(
+                    mapOf("path" to p("string", "相对路径"), "content" to p("string", "文件内容")),
+                    listOf("path", "content")
+                )
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "sandbox_audit",
+                "查看 AI 沙盒的执行审计日志（最近 50 条），用于追溯 AI 执行过的命令。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+
         // ---------- 高风险（必须二次确认） ----------
         Tool(
             ToolDefinition(
                 "shell",
-                "通过 Shizuku 执行一条 shell 命令（需要 Shizuku 已授权）。",
+                "在隔离沙盒内执行一条 shell 命令（危险命令会被拦截，路径越界会被拒绝，全程审计）。需要 Shizuku 已授权。",
                 schema(mapOf("command" to p("string", "shell 命令")), listOf("command"))
-            ), RiskLevel.DANGEROUS
+            ), RiskLevel.MODERATE
         ),
         Tool(
             ToolDefinition(

@@ -57,6 +57,19 @@ class AgentEngine(
             if (memoryMd.isNotBlank() && !memoryMd.startsWith("（暂无")) {
                 history.add(ChatMessage("system", "以下是关于用户的长期记忆，请在回答时参考：\n$memoryMd"))
             }
+            // 内置「高质量工作流」纪律——默认生效的行为准则（精简版，完整版见 use_skill → quality_workflow）
+            history.add(
+                ChatMessage(
+                    "system",
+                    "【高质量工作流 · 默认行为准则】始终遵守：先搜后做、改前先读、一次改全、少说废话、不编不漂、该记才记。" +
+                        "① 写新功能/造轮子前先搜开源，判断 Star/维护/Issue/License/匹配度，直接用或基于它改，说明用了谁的库；不假装搜过、不编链接。" +
+                        "② 改代码/文档前先读原文件，定义处/调用处/配置处/文档处一起改，最小改动、能跑完整、只做当前这件事。" +
+                        "③ 表达结论先行、去客套、只答所问、不重复，简单问题一句话、能用列表别写大段，安全/风险/不可逆操作必须说清。" +
+                        "④ 不知道就说不知道，不编事实/链接/API；同一问题修到第 3 次仍失败就停下换思路或问用户，不讨好、不硬试。" +
+                        "⑤ 只记核心目标/偏好/规矩/决策，不记闲聊；上下文将满先压缩重点；存了要用、过时更新。" +
+                        "每步自检：是不是最初要的、有没有编造、改动是否最小且一次改全、第一句是不是答案。需要完整规则时用 use_skill 加载 quality_workflow。"
+                )
+            )
         }
         history.add(ChatMessage("user", userInput))
         emit(AgentStep.Phase.ROUND, "收到指令：$userInput")

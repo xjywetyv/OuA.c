@@ -321,7 +321,22 @@ class DistroManager private constructor(private val context: Context, private va
         )
         if (File(runtimeDir, "loader32").exists()) env.add("PROOT_LOADER_32=$loader32")
 
-        return device.executeProcess(argv.toTypedArray(), env.toTypedArray(), null)
+        // 优先用 app 自身进程执行：proot 位于本 app 私有目录，自身有完整执行权限，
+        // 这正是 Termux 的做法，无需 Shizuku/shell 身份，从根源避免
+        // "Cannot run program /data/user/0/... (Permission denied)"。
+        val local = device.executeLocalProcess(argv.toTypedArray(), env.toTypedArray(), null)
+        if (local.success) return local
+
+        // 本地执行失败（个别 ROM 把私有目录挂载为 noexec）时，回退 Shizuku。
+        // executeProcess 内部已有 run-as 兜底，可覆盖 shell 无法访问私有目录的情况。
+        val viaShizuku = device.executeProcess(argv.toTypedArray(), env.toTypedArray(), null)
+        if (viaShizuku.success) return viaShizuku
+
+        // 两者都失败：返回本地的真实错误（更贴近 rootfs/proot 本身的问题），并附上 Shizuku 结果。
+        val detail = local.error ?: local.output
+        return DeviceResult.fail(
+            "$detail\n[Shizuku 兜底] ${viaShizuku.error ?: viaShizuku.output}"
+        )
     }
 
     /** 卸载发行版（保留运行时以便快速重装） */

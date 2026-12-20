@@ -151,7 +151,7 @@ private fun SandboxScreen(
         }
 
         when (tab) {
-            0 -> TerminalTab(sandbox, green, dim)
+            0 -> TerminalTab(sandbox, distro, green, dim)
             1 -> FileTab(sandbox, dim)
             2 -> AuditTab(sandbox, dim)
             3 -> DistroTab(sandbox, distro, dim)
@@ -160,10 +160,16 @@ private fun SandboxScreen(
 }
 
 @Composable
-private fun TerminalTab(sandbox: SandboxEngine, green: Color, dim: Color) {
+private fun TerminalTab(
+    sandbox: SandboxEngine,
+    distro: com.ouac.app.agent.sandbox.DistroManager,
+    green: Color,
+    dim: Color
+) {
     val lines = remember { mutableStateListOf<TermLine>() }
     val inputState = remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     if (lines.isEmpty()) {
         val env = when (sandbox.activeMode()) {
@@ -213,14 +219,14 @@ private fun TerminalTab(sandbox: SandboxEngine, green: Color, dim: Color) {
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = {
-                    submitSandboxCommand(inputState.value, lines, sandbox, green, dim)
+                    submitSandboxCommand(inputState.value, lines, sandbox, distro, scope, green, dim)
                     inputState.value = ""
                 })
             )
             Spacer(Modifier.width(8.dp))
             androidx.compose.material3.FloatingActionButton(
                 onClick = {
-                    submitSandboxCommand(inputState.value, lines, sandbox, green, dim)
+                    submitSandboxCommand(inputState.value, lines, sandbox, distro, scope, green, dim)
                     inputState.value = ""
                 },
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -234,11 +240,24 @@ private fun TerminalTab(sandbox: SandboxEngine, green: Color, dim: Color) {
 
 data class TermLine(val text: String, val color: Color)
 
+/** 检测输入是否为 Python 代码而非 shell 命令 */
+private fun looksLikePython(cmd: String): Boolean {
+    val t = cmd.trim()
+    if (t.isEmpty()) return false
+    // 已经是显式 shell 调用则不算
+    if (Regex("""^(python3?|node|sh|bash)\b""").containsMatchIn(t)) return false
+    return Regex(
+        """^(print\s*\(|import\s+\w|from\s+\w+\s+import|def\s+\w+\s*\(|class\s+\w+|for\s+\w+\s+in\s+|while\s+|if\s+__name__|lambda\s+|\[.*\]\s*$|\{.*\}\s*$)"""
+    ).containsMatchIn(t)
+}
+
 /** 提交一条终端命令（普通函数，避免 Composable lambda 内的类型推断问题） */
 private fun submitSandboxCommand(
     cmd: String,
     lines: androidx.compose.runtime.snapshots.SnapshotStateList<TermLine>,
     sandbox: SandboxEngine,
+    distro: com.ouac.app.agent.sandbox.DistroManager,
+    scope: kotlinx.coroutines.CoroutineScope,
     green: Color,
     dim: Color
 ) {
@@ -248,15 +267,31 @@ private fun submitSandboxCommand(
         "help" -> {
             lines += TermLine("内建：cd <dir>、pwd、clear、help", dim)
             lines += TermLine("shell 命令：ls cat echo mkdir touch cp mv rm grep find head tail date uname 等", dim)
+            lines += TermLine("Python：直接输入 print(\"Hello\") 等代码，自动在 Alpine 中用 python3 运行", dim)
         }
         "clear" -> lines.clear()
         else -> {
-            val r = sandbox.execute(cmd)
-            if (r.blocked) {
-                lines += TermLine("⛔ ${r.reason}", Color(0xFFF87171))
+            // 智能识别：Python 代码走 CodeRunner（自动装 python3），其余走 shell
+            if (looksLikePython(cmd)) {
+                if (!distro.isReady()) {
+                    lines += TermLine("运行 Python 需先安装 Linux 环境：切到「发行版」标签下载 Alpine。", Color(0xFFFBBF24))
+                } else {
+                    lines += TermLine("检测到 Python 代码，正在 Alpine 中运行…", Color(0xFFFBBF24))
+                    scope.launch {
+                        val r = CodeRunner.run(distro, "python", cmd)
+                        val color = if (r.success) Color(0xFFE5E7EB) else Color(0xFFF87171)
+                        r.output.lines().forEach { l -> lines += TermLine(l, color) }
+                        lines += TermLine("", dim)
+                    }
+                }
             } else {
-                val color = if (r.success) Color(0xFFE5E7EB) else Color(0xFFF87171)
-                r.output.lines().forEach { l -> lines += TermLine(l, color) }
+                val r = sandbox.execute(cmd)
+                if (r.blocked) {
+                    lines += TermLine("⛔ ${r.reason}", Color(0xFFF87171))
+                } else {
+                    val color = if (r.success) Color(0xFFE5E7EB) else Color(0xFFF87171)
+                    r.output.lines().forEach { l -> lines += TermLine(l, color) }
+                }
             }
         }
     }

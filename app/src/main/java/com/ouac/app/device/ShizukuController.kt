@@ -141,25 +141,40 @@ class ShizukuController(private val packageName: String = "") {
         }
     }
 
-    /** 真正调用 newProcess 并收集输出：返回 (退出码, stdout, stderr) */
+    /**
+     * 真正调用 newProcess 并收集输出：返回 (退出码, stdout, stderr)。
+     * 关键：绝不向外抛异常——Shizuku 服务端执行私有目录里的二进制（如 proot）时，
+     * 会把 IOException 包装成 IllegalStateException("Cannot run program ...") 经 Binder 传回。
+     * 若在这里抛出，executeProcess 的 run-as 兜底就永远没机会执行（历史 bug）。
+     * 因此统一转成 stderr 文本返回，让上层按「权限/执行失败」走兜底。
+     */
     private fun runProcess(
         service: IShizukuService,
         argv: Array<String>,
         env: Array<String>?,
         cwd: String?
     ): Triple<Int, String, String> {
-        val process = service.newProcess(argv, env, cwd)
-            ?: return Triple(-1, "", "无法创建远程进程")
-        val output = readAll(process.inputStream)
-        val error = readAll(process.errorStream)
-        val code = try { process.waitFor() } catch (_: Throwable) { -1 }
-        try { process.destroy() } catch (_: Throwable) { }
-        return Triple(code, output, error)
+        val process = try {
+            service.newProcess(argv, env, cwd)
+        } catch (e: Throwable) {
+            return Triple(-1, "", "newProcess 失败: ${e.javaClass.simpleName}: ${e.message}")
+        } ?: return Triple(-1, "", "无法创建远程进程")
+        return try {
+            val output = readAll(process.inputStream)
+            val error = readAll(process.errorStream)
+            val code = try { process.waitFor() } catch (_: Throwable) { -1 }
+            try { process.destroy() } catch (_: Throwable) { }
+            Triple(code, output, error)
+        } catch (e: Throwable) {
+            Triple(-1, "", "读取进程输出失败: ${e.javaClass.simpleName}: ${e.message}")
+        }
     }
 
     private fun isPermissionError(text: String): Boolean =
         text.contains("Permission denied", true) || text.contains("denied", true) ||
-            text.contains("not found", true) || text.contains("No such file", true)
+            text.contains("not found", true) || text.contains("No such file", true) ||
+            text.contains("Cannot run program", true) || text.contains("newProcess 失败", true) ||
+            text.contains("exec", true) || text.contains("not executable", true)
 
     /** 用 run-as <pkg> env KEY=VALUE ... 包装，使命令以 app uid 运行并保留环境 */
     private fun wrapWithRunAs(argv: Array<String>, env: Array<String>?): Array<String> {

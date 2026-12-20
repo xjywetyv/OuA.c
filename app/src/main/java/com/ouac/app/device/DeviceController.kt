@@ -58,6 +58,44 @@ class DeviceController(private val context: Context) {
     fun executeProcess(argv: Array<String>, env: Array<String>?, cwd: String?): DeviceResult =
         shizuku.executeProcess(argv, env, cwd)
 
+    /**
+     * 用 app 自身进程执行本地二进制（proot 就在本 app 私有目录，自身有执行权限）。
+     * 这是 Termux 的标准做法：无需 Shizuku/shell，app 对自己的 files 目录有完整权限，
+     * proot 通过 ptrace 自己的子进程实现用户态 rootfs 隔离，不需要 Android 高权限。
+     * 这样即使 Shizuku 未授权，真实 Linux 沙盒也能工作。
+     */
+    fun executeLocalProcess(argv: Array<String>, env: Array<String>?, cwd: String?): DeviceResult {
+        if (argv.isEmpty()) return DeviceResult.fail("空命令")
+        return try {
+            val pb = ProcessBuilder(*argv)
+            if (!env.isNullOrEmpty()) {
+                pb.environment().clear()
+                env.forEach { kv ->
+                    val i = kv.indexOf('=')
+                    if (i > 0) pb.environment()[kv.substring(0, i)] = kv.substring(i + 1)
+                }
+            }
+            if (cwd != null) {
+                val dir = File(cwd)
+                if (dir.exists()) pb.directory(dir)
+            }
+            pb.redirectErrorStream(false)
+            val process = pb.start()
+            val out = process.inputStream.bufferedReader(Charsets.UTF_8).readText()
+            val err = process.errorStream.bufferedReader(Charsets.UTF_8).readText()
+            val code = try { process.waitFor() } catch (_: Throwable) { -1 }
+            try { process.destroy() } catch (_: Throwable) { }
+            if (code == 0) {
+                DeviceResult.ok(out.ifBlank { "命令执行成功（无输出）" })
+            } else {
+                val detail = err.ifBlank { out }.take(600)
+                DeviceResult.fail("退出码 $code：$detail")
+            }
+        } catch (e: Throwable) {
+            DeviceResult.fail("本地进程执行失败：${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
     /** Shizuku 授权状态细分 */
     fun shizukuStatus(): ShizukuController.Status = shizuku.status()
 

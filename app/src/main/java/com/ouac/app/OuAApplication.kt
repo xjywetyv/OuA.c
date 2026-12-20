@@ -1,0 +1,38 @@
+package com.ouac.app
+
+import android.app.Application
+import com.ouac.app.agent.AgentEngine
+import com.ouac.app.ai.ProviderManager
+import com.ouac.app.device.DeviceController
+import com.ouac.app.security.ApprovalManager
+import com.ouac.app.util.SettingsStore
+
+class OuAApplication : Application() {
+
+    lateinit var store: SettingsStore
+        private set
+    lateinit var providerManager: ProviderManager
+        private set
+    lateinit var deviceController: DeviceController
+        private set
+    lateinit var approvalManager: ApprovalManager
+        private set
+    lateinit var agentEngine: AgentEngine
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        store = SettingsStore.get(this)
+        providerManager = ProviderManager(store).also { it.ensureDefaults() }
+        deviceController = DeviceController(this)
+        approvalManager = ApprovalManager(store)
+        agentEngine = AgentEngine(providerManager, deviceController, approvalManager, store)
+    }
+
+    companion object {
+        lateinit var instance: OuAApplication
+            private set
+    }
+
+}

@@ -1,0 +1,8 @@
+<resources>
+    <!-- Compose 通过 OuACTheme 提供实际主题；此主题仅作为 Activity 的窗口基底 -->
+    <style name="Theme.OuAC" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/purple_500</item>
+        <item name="android:navigationBarColor">@color/white</item>
+        <item name="android:windowBackground">@color/bg_chat</item>
+    </style>
+</resources>

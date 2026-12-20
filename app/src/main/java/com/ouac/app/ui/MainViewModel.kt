@@ -1,0 +1,208 @@
+package com.ouac.app.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.ouac.app.OuAApplication
+import com.ouac.app.ai.ProviderConfig
+import com.ouac.app.device.RiskLevel
+import com.ouac.app.security.ApprovalManager
+import com.ouac.app.ui.theme.AccentSeed
+import com.ouac.app.ui.theme.PaletteStyle
+import com.ouac.app.ui.theme.ThemeMode
+import com.ouac.app.util.SettingsStore
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** 界面消息 */
+data class UiMessage(
+    val id: Long = System.currentTimeMillis() + Math.random().toLong(),
+    val role: Role,
+    val text: String,
+    /** 工作过程阶段（移植自 Eta 的 AgentEvent 分类） */
+    val phase: Phase = Phase.NONE
+) {
+    enum class Role { USER, ASSISTANT, LOG, ERROR }
+
+    /** 工作过程阶段：折叠为一条可展开的时间线 */
+    enum class Phase {
+        NONE, ROUND, THINKING, TOOL, RESULT, RISK, DONE, RETRY
+    }
+}
+
+/** 待确认的授权请求 */
+data class UiApproval(
+    val describe: String,
+    val risk: RiskLevel,
+    val actionName: String
+)
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val application = app as OuAApplication
+    private val store: SettingsStore get() = application.store
+
+    private val _messages = MutableStateFlow<List<UiMessage>>(
+        listOf(
+            UiMessage(
+                role = UiMessage.Role.ASSISTANT,
+                text = "你好，我是 OuA.c，你的本机智能助手。我支持设备操控、联网搜索、长期记忆与定时任务。" +
+                    "危险操作会先征得你的同意。设计灵感源自开源项目 Eta（GPL-3.0）。"
+            )
+        )
+    )
+    val messages: StateFlow<List<UiMessage>> = _messages.asStateFlow()
+
+    private val _running = MutableStateFlow(false)
+    val running: StateFlow<Boolean> = _running.asStateFlow()
+
+    private val _approval = MutableStateFlow<UiApproval?>(null)
+    val approval: StateFlow<UiApproval?> = _approval.asStateFlow()
+
+    private val _toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val toast: SharedFlow<String> = _toast.asSharedFlow()
+
+    private val _shizukuReady = MutableStateFlow(false)
+    val shizukuReady: StateFlow<Boolean> = _shizukuReady.asStateFlow()
+
+    private val _a11yReady = MutableStateFlow(false)
+    val a11yReady: StateFlow<Boolean> = _a11yReady.asStateFlow()
+
+    private val _themeMode = MutableStateFlow(
+        runCatching { ThemeMode.valueOf(store.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
+    )
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    private val _accentSeed = MutableStateFlow(AccentSeed.from(store.accentSeed))
+    val accentSeed: StateFlow<AccentSeed> = _accentSeed.asStateFlow()
+
+    private val _paletteStyle = MutableStateFlow(PaletteStyle.from(store.paletteStyle))
+    val paletteStyle: StateFlow<PaletteStyle> = _paletteStyle.asStateFlow()
+
+    private val _pureBlack = MutableStateFlow(store.pureBlack)
+    val pureBlack: StateFlow<Boolean> = _pureBlack.asStateFlow()
+
+    init {
+        refreshStatus()
+        viewModelScope.launch {
+            application.agentEngine.events.collect { step ->
+                val phase = when (step.phase) {
+                    com.ouac.app.agent.AgentStep.Phase.ROUND -> UiMessage.Phase.ROUND
+                    com.ouac.app.agent.AgentStep.Phase.THINKING -> UiMessage.Phase.THINKING
+                    com.ouac.app.agent.AgentStep.Phase.TOOL -> UiMessage.Phase.TOOL
+                    com.ouac.app.agent.AgentStep.Phase.RESULT -> UiMessage.Phase.RESULT
+                    com.ouac.app.agent.AgentStep.Phase.RISK -> UiMessage.Phase.RISK
+                    com.ouac.app.agent.AgentStep.Phase.DONE -> UiMessage.Phase.DONE
+                    com.ouac.app.agent.AgentStep.Phase.RETRY -> UiMessage.Phase.RETRY
+                }
+                append(UiMessage(role = UiMessage.Role.LOG, text = step.text, phase = phase))
+            }
+        }
+        viewModelScope.launch {
+            application.approvalManager.requests.collect { req ->
+                _approval.value = UiApproval(
+                    describe = req.action.describe(),
+                    risk = req.risk,
+                    actionName = req.action.name
+                )
+            }
+        }
+    }
+
+    fun refreshStatus() {
+        _shizukuReady.value = application.deviceController.isShizukuReady()
+        _a11yReady.value = application.deviceController.isAccessibilityReady()
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        _themeMode.value = mode
+        store.themeMode = mode.name
+    }
+
+    fun setAccentSeed(seed: AccentSeed) {
+        _accentSeed.value = seed
+        store.accentSeed = seed.name
+    }
+
+    fun setPaletteStyle(style: PaletteStyle) {
+        _paletteStyle.value = style
+        store.paletteStyle = style.name
+    }
+
+    fun setPureBlack(enabled: Boolean) {
+        _pureBlack.value = enabled
+        store.pureBlack = enabled
+    }
+
+    fun send(text: String) {
+        if (text.isBlank() || _running.value) return
+        append(UiMessage(role = UiMessage.Role.USER, text = text))
+        _running.value = true
+        viewModelScope.launch {
+            try {
+                val answer = application.agentEngine.run(text)
+                append(UiMessage(role = UiMessage.Role.ASSISTANT, text = answer))
+            } catch (e: Exception) {
+                append(UiMessage(role = UiMessage.Role.ERROR, text = "错误：${e.message}"))
+            } finally {
+                _running.value = false
+                refreshStatus()
+            }
+        }
+    }
+
+    fun clearChat() {
+        application.agentEngine.clearHistory()
+        _messages.value = listOf(
+            UiMessage(role = UiMessage.Role.ASSISTANT, text = "对话已清空，我们可以重新开始。")
+        )
+    }
+
+    fun resolveApproval(approved: Boolean, rememberSession: Boolean) {
+        application.approvalManager.resolve(
+            ApprovalManager.Decision(approved, rememberSession)
+        )
+        _approval.value = null
+    }
+
+    private fun append(msg: UiMessage) {
+        _messages.value = _messages.value + msg
+    }
+
+    fun showToast(text: String) {
+        _toast.tryEmit(text)
+    }
+
+    // ---------- 服务商管理（BYOK） ----------
+    fun providers(): List<ProviderConfig> = application.providerManager.listProviders()
+
+    fun primaryId(): String = application.providerManager.getPrimary()
+
+    fun addOrUpdateProvider(config: ProviderConfig) {
+        application.providerManager.addOrUpdate(config)
+        application.providerManager.setPrimary(config.id)
+        showToast("已保存并设为首选：${config.displayName}")
+    }
+
+    fun removeProvider(id: String) {
+        application.providerManager.remove(id)
+        showToast("已删除服务商")
+    }
+
+    fun setPrimary(id: String) {
+        application.providerManager.setPrimary(id)
+        showToast("已切换首选服务商")
+    }
+
+    fun usageReport(): String = application.providerManager.usageReport()
+
+    fun resetUsage() {
+        application.providerManager.resetUsage()
+        showToast("额度统计已重置")
+    }
+}

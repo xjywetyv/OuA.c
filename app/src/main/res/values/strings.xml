@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">OuA.c</string>
+    <string name="settings_title">设置</string>
+    <string name="accessibility_service_label">OuA.c 设备操控服务</string>
+    <string name="accessibility_service_desc">允许 OuA.c 读取屏幕内容并模拟点击、滑动、输入等操作。该服务仅在您主动发起任务时工作，所有危险操作都会先向您确认。</string>
+    <string name="hint_input">输入指令，例如：打开设置并把亮度调高</string>
+    <string name="send">发送</string>
+    <string name="status_shizuku_on">Shizuku 已连接</string>
+    <string name="status_shizuku_off">Shizuku 未连接</string>
+    <string name="status_a11y_on">无障碍已开启</string>
+    <string name="status_a11y_off">无障碍未开启</string>
+    <string name="approval_title">危险操作确认</string>
+    <string name="approval_allow">允许本次</string>
+    <string name="approval_allow_session">本次会话允许</string>
+    <string name="approval_deny">拒绝</string>
+    <string name="api_config">API 配置</string>
+    <string name="provider_label">服务商</string>
+    <string name="api_key_label">API Key</string>
+    <string name="base_url_label">Base URL</string>
+    <string name="model_label">模型</string>
+    <string name="save">保存</string>
+</resources>

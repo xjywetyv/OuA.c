@@ -1,0 +1,49 @@
+OuA.c - On-device AI Assistant
+Copyright (c) 2026 OuA.c contributors
+
+This project is licensed under the GNU General Public License v3.0 (GPL-3.0).
+See the LICENSE file for the full license text.
+
+================================================================================
+ACKNOWLEDGEMENTS / 开源致谢
+================================================================================
+
+This project's design and certain feature modules were inspired by the open
+source project Eta:
+
+  Eta - System-level Android AI Agent
+  Repository: https://github.com/Mangi-11/Eta
+  License: GNU General Public License v3.0 (GPL-3.0)
+
+Specifically, the following design concepts were referenced and re-implemented
+from Eta (no source code was copied verbatim):
+
+  - Color & theme system (accent seeds, palette styles, pure-black AMOLED)
+  - Agent "work process" timeline UI
+  - Multi-protocol provider architecture (OpenAI / Anthropic / Gemini)
+  - Device state controls (brightness, DND, WiFi, Bluetooth, flashlight)
+  - Long-term memory, scheduled tasks, skills catalog, public web search
+
+Eta is licensed under GPL-3.0. We gratefully acknowledge their work and
+encourage users to visit the original repository.
+
+================================================================================
+THIRD-PARTY COMPONENTS
+================================================================================
+
+  - Shizuku (https://github.com/RikkaApps/Shizuku) - Apache License 2.0
+  - OkHttp (https://square.github.io/okhttp/) - Apache License 2.0
+  - Gson (https://github.com/google/gson) - Apache License 2.0
+  - Jsoup (https://jsoup.org/) - MIT License
+  - Jetpack Compose / AndroidX (https://developer.android.com/) - Apache License 2.0
+  - Kotlin / Kotlin Coroutines (https://kotlinlang.org/) - Apache License 2.0
+
+================================================================================
+DISCLAIMER
+================================================================================
+
+This tool is intended for personal use on devices you own. High-privilege
+operations (Shizuku / Accessibility) require proper authorization. Dangerous
+actions require confirmation, but users are responsible for their decisions.
+Free API quotas come from official provider policies; comply with their terms.
+The developers are not liable for any damages arising from the use of this tool.

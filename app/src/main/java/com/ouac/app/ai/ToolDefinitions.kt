@@ -1,0 +1,270 @@
+package com.ouac.app.ai
+
+import com.ouac.app.device.RiskLevel
+
+/**
+ * 暴露给 AI 的工具清单。每个工具带风险等级，Agent 执行前据此决定是否二次确认。
+ */
+object ToolDefinitions {
+
+    private fun schema(
+        props: Map<String, Map<String, Any>>,
+        required: List<String> = emptyList()
+    ): Map<String, Any> = mapOf(
+        "type" to "object",
+        "properties" to props,
+        "required" to required
+    )
+
+    private fun p(type: String, desc: String) = mapOf<String, Any>("type" to type, "description" to desc)
+
+    data class Tool(
+        val definition: ToolDefinition,
+        val risk: RiskLevel
+    )
+
+    val ALL: List<Tool> = listOf(
+        // ---------- 低风险 ----------
+        Tool(
+            ToolDefinition(
+                "read_screen",
+                "读取当前屏幕上的文字内容，用于理解界面。无需坐标。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "screenshot",
+                "截取当前屏幕并保存到应用目录，返回保存路径。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "launch_app",
+                "根据包名启动一个应用。",
+                schema(mapOf("package" to p("string", "应用包名，如 com.android.settings")), listOf("package"))
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "press_back",
+                "按下返回键。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "press_home",
+                "回到主屏幕。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "set_volume",
+                "设置媒体音量，level 为 0-100 的整数。",
+                schema(mapOf("level" to p("integer", "0-100")), listOf("level"))
+            ), RiskLevel.SAFE
+        ),
+
+        // ---------- 设备状态工具（移植自 Eta 的 DisplaySoundControls / SystemStateControls）----------
+        Tool(
+            ToolDefinition(
+                "get_device_state",
+                "读取设备状态：亮度、勿扰、省电模式等。target 可选 brightness/power。",
+                schema(mapOf("target" to p("string", "brightness 或 power")), listOf("target"))
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "list_packages",
+                "列出已安装应用包名，可按关键字过滤。",
+                schema(mapOf("filter" to p("string", "过滤关键字，可为空")), listOf("filter"))
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "read_notifications",
+                "读取通知栏最近的通知标题与内容。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "read_clipboard",
+                "读取剪贴板内容。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "web_search",
+                "联网搜索公开信息，返回标题与链接摘要。",
+                schema(
+                    mapOf(
+                        "query" to p("string", "搜索关键词"),
+                        "limit" to p("integer", "结果数量，默认 5")
+                    ), listOf("query")
+                )
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "memory_read",
+                "读取长期记忆（跨会话保存的偏好与事实）。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "memory_write",
+                "把一条重要事实写入长期记忆，供以后会话使用。",
+                schema(
+                    mapOf(
+                        "fact" to p("string", "要记住的事实，例如'用户偏好深色主题'")
+                    ), listOf("fact")
+                )
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "list_skills",
+                "列出可用的本地技能（Skills），技能是预置的专家指令模板。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "schedule_task",
+                "创建一个定时任务，在指定时间自动执行一条指令。",
+                schema(
+                    mapOf(
+                        "name" to p("string", "任务名称"),
+                        "prompt" to p("string", "要执行的指令"),
+                        "delay_minutes" to p("integer", "多少分钟后执行")
+                    ), listOf("name", "prompt", "delay_minutes")
+                )
+            ), RiskLevel.MODERATE
+        ),
+
+        // ---------- 中风险（会改变界面状态，需确认） ----------
+        Tool(
+            ToolDefinition(
+                "set_brightness",
+                "设置屏幕亮度，value 为 0-255，0 表示自动亮度。",
+                schema(mapOf("value" to p("integer", "0-255（0=自动）")), listOf("value"))
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "set_dnd",
+                "开启或关闭勿扰模式。",
+                schema(mapOf("enabled" to p("boolean", "true 开启 / false 关闭")), listOf("enabled"))
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "set_wifi",
+                "开启或关闭 WiFi。",
+                schema(mapOf("enabled" to p("boolean", "true/false")), listOf("enabled"))
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "set_bluetooth",
+                "开启或关闭蓝牙。",
+                schema(mapOf("enabled" to p("boolean", "true/false")), listOf("enabled"))
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "set_flashlight",
+                "开启或关闭手电筒。",
+                schema(mapOf("enabled" to p("boolean", "true/false")), listOf("enabled"))
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "click",
+                "点击屏幕上指定坐标位置。",
+                schema(
+                    mapOf(
+                        "x" to p("integer", "横坐标（像素）"),
+                        "y" to p("integer", "纵坐标（像素）")
+                    ), listOf("x", "y")
+                )
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "swipe",
+                "在屏幕上滑动，从 (x1,y1) 到 (x2,y2)，duration 单位毫秒。",
+                schema(
+                    mapOf(
+                        "x1" to p("integer", "起点 X"),
+                        "y1" to p("integer", "起点 Y"),
+                        "x2" to p("integer", "终点 X"),
+                        "y2" to p("integer", "终点 Y"),
+                        "duration" to p("integer", "滑动时长，默认 300")
+                    ), listOf("x1", "y1", "x2", "y2")
+                )
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "input_text",
+                "在当前焦点输入框中输入文字。",
+                schema(mapOf("text" to p("string", "要输入的文本")), listOf("text"))
+            ), RiskLevel.MODERATE
+        ),
+
+        // ---------- 高风险（必须二次确认） ----------
+        Tool(
+            ToolDefinition(
+                "shell",
+                "通过 Shizuku 执行一条 shell 命令（需要 Shizuku 已授权）。",
+                schema(mapOf("command" to p("string", "shell 命令")), listOf("command"))
+            ), RiskLevel.DANGEROUS
+        ),
+        Tool(
+            ToolDefinition(
+                "install_apk",
+                "安装指定路径的 APK 文件（需要 Shizuku）。",
+                schema(mapOf("path" to p("string", "APK 文件路径")), listOf("path"))
+            ), RiskLevel.DANGEROUS
+        ),
+        Tool(
+            ToolDefinition(
+                "uninstall_app",
+                "卸载指定包名的应用（需要 Shizuku）。",
+                schema(mapOf("package" to p("string", "应用包名")), listOf("package"))
+            ), RiskLevel.DANGEROUS
+        ),
+        Tool(
+            ToolDefinition(
+                "make_call",
+                "拨打指定电话号码。",
+                schema(mapOf("number" to p("string", "电话号码")), listOf("number"))
+            ), RiskLevel.DANGEROUS
+        ),
+        Tool(
+            ToolDefinition(
+                "send_sms",
+                "发送短信。",
+                schema(
+                    mapOf(
+                        "number" to p("string", "电话号码"),
+                        "text" to p("string", "短信内容")
+                    ), listOf("number", "text")
+                )
+            ), RiskLevel.DANGEROUS
+        )
+    )
+
+    /** 仅把 definition 列表交给 AI */
+    val definitions: List<ToolDefinition> get() = ALL.map { it.definition }
+
+    fun riskOf(name: String): RiskLevel =
+        ALL.firstOrNull { it.definition.name == name }?.risk ?: RiskLevel.DANGEROUS
+}

@@ -78,10 +78,16 @@ data class ProviderConfig(
     /** 自定义请求头（BYOK 高级选项） */
     val customHeaders: List<CustomHeader> = emptyList(),
     /** 系统提示词（BYOK 高级选项） */
-    val systemPrompt: String = ""
+    val systemPrompt: String = "",
+    /** 候选模型列表：从远端 /models 拉取或手动逗号分隔导入，供 UI 选择；model 为其中当前选中项 */
+    val modelCandidates: List<String> = emptyList()
 ) {
     val isConfigured: Boolean
         get() = baseUrl.isNotBlank() && (keyless || apiKey.isNotBlank())
+
+    /** 候选模型（含当前选中项，去重保序），供选择列表使用 */
+    val candidates: List<String>
+        get() = (modelCandidates + model).map { it.trim() }.filter { it.isNotBlank() }.distinct()
 }
 
 /** 服务商使用统计（用于额度追踪） */

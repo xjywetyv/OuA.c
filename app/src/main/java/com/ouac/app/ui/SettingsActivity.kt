@@ -30,7 +30,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
@@ -42,6 +44,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -61,6 +64,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,7 +81,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ouac.app.ai.FreeProviders
+import com.ouac.app.ai.ModelFetcher
 import com.ouac.app.ai.ProviderConfig
+import kotlinx.coroutines.launch
 import com.ouac.app.ui.theme.AccentSeed
 import com.ouac.app.ui.theme.EtaColors
 import com.ouac.app.ui.theme.OuACTheme
@@ -120,6 +126,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     var editing by remember { mutableStateOf<ProviderConfig?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var pickingModelFor by remember { mutableStateOf<ProviderConfig?>(null) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -164,7 +171,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                             isPrimary = p.id == primaryId,
                             onEdit = { editing = p; showEditor = true },
                             onDelete = { vm.removeProvider(p.id); refreshKey++ },
-                            onSetPrimary = { vm.setPrimary(p.id); refreshKey++ }
+                            onSetPrimary = { vm.setPrimary(p.id); refreshKey++ },
+                            onPickModel = { pickingModelFor = p }
                         )
                         Spacer(Modifier.height(8.dp))
                     }
@@ -383,6 +391,96 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             }
         )
     }
+
+    // 快捷切换模型弹窗
+    pickingModelFor?.let { config ->
+        ModelPickDialog(
+            config = config,
+            onDismiss = { pickingModelFor = null },
+            onPick = { chosen ->
+                vm.addOrUpdateProvider(config.copy(model = chosen))
+                pickingModelFor = null
+                refreshKey++
+                Toast.makeText(context, "已切换模型：$chosen", Toast.LENGTH_SHORT).show()
+            },
+            onFetch = { fetched ->
+                vm.addOrUpdateProvider(config.copy(modelCandidates = (config.modelCandidates + fetched).distinct()))
+                refreshKey++
+            }
+        )
+    }
+}
+
+/** 快捷模型选择弹窗：列出候选，可现场从远端拉取补充 */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ModelPickDialog(
+    config: ProviderConfig,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+    onFetch: (List<String>) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var isFetching by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    val candidates = config.candidates
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("切换模型") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text("服务商：${config.displayName}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                TextButton(onClick = {
+                    scope.launch {
+                        isFetching = true
+                        message = ""
+                        val result = ModelFetcher.fetch(config)
+                        isFetching = false
+                        if (result.ok) {
+                            onFetch(result.models)
+                            message = "已拉取 ${result.models.size} 个模型"
+                        } else {
+                            message = result.error ?: "拉取失败"
+                        }
+                    }
+                }, enabled = !isFetching) {
+                    if (isFetching) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("从远端拉取模型")
+                }
+                if (message.isNotBlank()) {
+                    Text(message, fontSize = 11.sp, color = if (message.startsWith("已拉取")) EtaColors.Green else MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.height(8.dp))
+                if (candidates.isEmpty()) {
+                    Text("暂无候选模型。可点上方「从远端拉取模型」，或到编辑页手动填写（英文逗号分隔）。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Text("点击选择（当前：${config.model}）", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(6.dp))
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        candidates.forEach { m ->
+                            FilterChip(
+                                selected = m == config.model,
+                                onClick = { onPick(m) },
+                                label = { Text(m, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+    )
 }
 
 @Composable
@@ -396,7 +494,8 @@ private fun ProviderRow(
     isPrimary: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onSetPrimary: () -> Unit
+    onSetPrimary: () -> Unit,
+    onPickModel: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -415,10 +514,22 @@ private fun ProviderRow(
                     }
                 }
                 val proto = if (config.isCustom) " [${config.protocol.name}]" else ""
-                Text(
-                    "${config.model} · ${config.baseUrl}$proto",
-                    fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.clickable(onClick = onPickModel),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "${config.model} · ${config.baseUrl}$proto",
+                        fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (config.candidates.size > 1) {
+                        Icon(
+                            Icons.Default.ExpandMore, contentDescription = "切换模型",
+                            tint = EtaColors.Blue, modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
             }
             if (!isPrimary) {
                 IconButton(onClick = onSetPrimary, modifier = Modifier.size(34.dp)) {
@@ -437,13 +548,16 @@ private fun ProviderRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ProviderEditorDialog(
     initial: ProviderConfig?,
     onDismiss: () -> Unit,
     onSave: (ProviderConfig) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var name by remember { mutableStateOf(initial?.displayName ?: "") }
     var baseUrl by remember { mutableStateOf(initial?.baseUrl ?: "") }
     var apiKey by remember { mutableStateOf(initial?.apiKey ?: "") }
@@ -456,6 +570,38 @@ private fun ProviderEditorDialog(
         mutableStateOf(initial?.customHeaders?.joinToString("\n") { "${it.name}: ${it.value}" } ?: "")
     }
     var showAdvanced by remember { mutableStateOf(false) }
+
+    // 模型候选：远端拉取 + 手动逗号分隔导入，点击 chip 选择
+    var manualModels by remember {
+        mutableStateOf(initial?.modelCandidates?.joinToString(",") ?: "")
+    }
+    var fetchedModels by remember { mutableStateOf<List<String>>(emptyList()) }
+    var isFetching by remember { mutableStateOf(false) }
+    var fetchMessage by remember { mutableStateOf("") }
+    val manualCandidates = remember(manualModels) {
+        manualModels.split(",").map { it.trim() }.filter { it.isNotBlank() }
+    }
+    val candidates = remember(fetchedModels, manualCandidates) {
+        (fetchedModels + manualCandidates).distinct()
+    }
+
+    // 用当前表单字段构造临时配置，用于拉取模型列表
+    fun currentConfig(): com.ouac.app.ai.ProviderConfig {
+        val headers = headersText.lines().mapNotNull { line ->
+            val idx = line.indexOf(':')
+            if (idx > 0) com.ouac.app.ai.CustomHeader(line.substring(0, idx).trim(), line.substring(idx + 1).trim()) else null
+        }
+        return com.ouac.app.ai.ProviderConfig(
+            id = initial?.id ?: "temp",
+            displayName = name,
+            baseUrl = baseUrl.trim(),
+            apiKey = if (keyless) "public" else apiKey.trim(),
+            model = model.trim(),
+            keyless = keyless,
+            protocol = protocol,
+            customHeaders = headers
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -491,7 +637,68 @@ private fun ProviderEditorDialog(
                     visualTransformation = if (keyless) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("模型名称") }, placeholder = { Text("gpt-4o-mini") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                // ===== 模型：远端自动拉取 / 手动逗号分隔 / 点击选择 =====
+                Text("模型", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = model, onValueChange = { model = it },
+                        label = { Text("当前使用的模型") }, placeholder = { Text("gpt-4o-mini") },
+                        singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                isFetching = true
+                                fetchMessage = ""
+                                val result = ModelFetcher.fetch(currentConfig())
+                                isFetching = false
+                                if (result.ok) {
+                                    fetchedModels = result.models
+                                    if (model.isBlank()) model = result.models.first()
+                                    fetchMessage = "拉取到 ${result.models.size} 个模型，点击下方选择"
+                                } else {
+                                    fetchMessage = result.error ?: "拉取失败"
+                                }
+                            }
+                        },
+                        enabled = baseUrl.isNotBlank() && !isFetching,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (isFetching) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                        } else {
+                            Icon(androidx.compose.material.icons.Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text("拉取", fontSize = 12.sp)
+                    }
+                }
+                OutlinedTextField(
+                    value = manualModels, onValueChange = { manualModels = it },
+                    label = { Text("手动模型（英文逗号分隔）") },
+                    placeholder = { Text("gpt-4o,gpt-4o-mini,deepseek-chat") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (fetchMessage.isNotBlank()) {
+                    Text(fetchMessage, fontSize = 11.sp, color = if (fetchMessage.startsWith("拉取到")) EtaColors.Green else MaterialTheme.colorScheme.error)
+                }
+                if (candidates.isNotEmpty()) {
+                    Text("选择模型（${candidates.size} 个）", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        candidates.forEach { m ->
+                            FilterChip(
+                                selected = model == m,
+                                onClick = { model = m },
+                                label = { Text(m, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("备注（可选）") }, modifier = Modifier.fillMaxWidth())
                 TextButton(onClick = { showAdvanced = !showAdvanced }) {
                     Text(if (showAdvanced) "收起高级选项" else "高级选项（System Prompt / 自定义 Headers）")
@@ -522,7 +729,8 @@ private fun ProviderEditorDialog(
                         isCustom = true,
                         protocol = protocol,
                         customHeaders = headers,
-                        systemPrompt = systemPrompt.trim()
+                        systemPrompt = systemPrompt.trim(),
+                        modelCandidates = candidates
                     )
                     onSave(config)
                 },

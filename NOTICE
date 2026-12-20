@@ -39,6 +39,14 @@ THIRD-PARTY COMPONENTS
   - Alpine Linux minirootfs (https://alpinelinux.org/) - downloaded at runtime
     from the official Alpine CDN; Alpine is licensed under GPL/LGPL and various
     permissive licenses per package.
+  - JetBrains Mono (https://github.com/JetBrains/JetBrainsMono) -
+    SIL Open Font License 1.1. Bundled under app/src/main/res/font/ as the
+    built-in monospace font (slashed-zero, tech style). Full license text:
+    https://openfontlicense.org/open-font-license-official-text/
+  - Noto Sans SC (https://github.com/notofonts/noto-cjk) - SIL Open Font License
+    1.1. Bundled under app/src/main/res/font/ as a subset (GB2312 common
+    characters) for the built-in Chinese body font. Full license text:
+    https://openfontlicense.org/open-font-license-official-text/
   - OkHttp (https://square.github.io/okhttp/) - Apache License 2.0
   - Gson (https://github.com/google/gson) - Apache License 2.0
   - Jsoup (https://jsoup.org/) - MIT License

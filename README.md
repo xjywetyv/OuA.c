@@ -21,6 +21,10 @@ OuA.c 是一款运行在设备本地的 AI 智能助手。它把自然语言指�
 | **AI 执行沙盒** | 双模式：轻量沙盒（虚拟文件系统、受限 shell、危险命令拦截、路径越界防护、全量审计日志）+ **真实 Linux 发行版沙盒** |
 | **真实 Linux 沙盒** | 下载 Alpine Linux minirootfs（约 4MB），内置 Termux proot 运行时（GPLv2），在真实 Linux 用户态运行 `/bin/sh`、`apk`、coreutils；支持自动/轻量/真实三种模式切换 |
 | **安全** | 三级风险分级 + 危险操作二次确认（C++ 本地风险引擎 `libouac-risk.so`） |
+| **代码高亮** | 内置多语言语法高亮器（关键字/字符串/注释/数字/函数/类型分色），聊天中的 ``` 代码块自动渲染为科技风卡片（斜线纹理头 + 深色霓虹配色） |
+| **代码运行** | 聊天代码块一键「运行」：Python / JavaScript / Shell 在真实 Linux 沙盒中安装解释器并真实执行，输出可折叠查看；未装发行版时提示安装 |
+| **HTML 预览** | 聊天中的 HTML 代码块一键「预览」，内置 WebView 直接渲染，无需跳转外部应用 |
+| **内置字体** | 全局内置字体不依赖系统：JetBrains Mono（斜线零等宽科技风，代码/终端/数字/标题）+ Noto Sans SC（中文正文，裁剪至常用字集），代码卡片用等宽字体 |
 | **外观** | Eta 风格界面：浅灰画布 + 白色圆角卡片 + 彩色图标 + 汉堡抽屉 + 药丸输入框；8 强调色 + 5 配色风格 + 纯黑 AMOLED + Material 3 动态主题 |
 
 ## 技术栈
@@ -85,6 +89,17 @@ OuA.c 是一款运行在设备本地的 AI 智能助手。它把自然语言指�
 - **边界**：proot 是**用户态**的 chroot 模拟，不是内核级容器；仅绑定 `/dev`、`/proc`、`/sys`、`/sdcard`，危险命令仍被拦截。它不是安全沙箱，请勿用于隔离不可信代码。
 - **来源**：proot 与 loader 来自 Termux（GPLv2，见 NOTICE），Alpine rootfs 来自 alpinelinux.org 官方 CDN。
 
+## 代码高亮、运行与预览
+
+AI 回复中的 Markdown 代码块（```` ```lang … ``` ````）会在聊天里自动渲染为科技风卡片：
+
+- **语法高亮**：内置轻量多语言高亮器，支持 Python / JavaScript / TypeScript / Java / Kotlin / C / C++ / Go / Rust / Shell / SQL / HTML / CSS / JSON / YAML 等；关键字、字符串、注释、数字、函数名、类型分色，深色霓虹配色 + 斜线纹理头部。
+- **一键运行**：Python / JavaScript / Shell 代码块点绿色的「运行」按钮后，源码经 base64 传入真实 Linux 沙盒，缺失的解释器通过 `apk add` 自动安装，限时 60 秒执行，stdout/stderr 合并输出在可折叠区展示；耗时与成功/失败状态一目了然。需要先在「AI 沙盒 → 发行版」安装 Alpine Linux。
+- **HTML 预览**：HTML 代码块点「预览」按钮，内置 WebView 直接渲染（含 JS/DOM），无需跳转外部应用。
+- **一键复制**：所有代码块均可复制到剪贴板。
+
+以上能力全部集成在聊天界面内，不新增独立页面。
+
 ## 隐私
 
 API Key、对话记录、记忆与配置均存储在本机，不上传至第三方服务器。对话内容仅发送给你所选的模型服务商。联网搜索会向公开搜索引擎发送查询关键词。
@@ -99,6 +114,8 @@ API Key、对话记录、记忆与配置均存储在本机，不上传至第三�
 - [Shizuku](https://github.com/RikkaApps/Shizuku) — Apache-2.0
 - [Termux / proot](https://github.com/termux/termux-packages) — GPLv2，真实 Linux 沙盒运行时
 - [Alpine Linux](https://alpinelinux.org/) — 发行版 rootfs（运行时从官方 CDN 下载）
+- [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) — SIL OFL 1.1，内置等宽科技字体
+- [Noto Sans SC](https://github.com/notofonts/noto-cjk) — SIL OFL 1.1，内置中文正文（裁剪至 GB2312 常用字集）
 - OkHttp / Gson / Jsoup / Jetpack Compose / Kotlin
 
 详见 [NOTICE](NOTICE)。

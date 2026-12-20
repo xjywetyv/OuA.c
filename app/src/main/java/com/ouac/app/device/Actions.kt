@@ -7,11 +7,15 @@ enum class RiskLevel { SAFE, MODERATE, DANGEROUS }
 data class DeviceResult(
     val success: Boolean,
     val output: String = "",
-    val error: String? = null
+    val error: String? = null,
+    /** v3.0 视觉：截图工具返回的 base64 JPEG（不含 data: 前缀），供多模态模型分析 */
+    val imageBase64: String? = null
 ) {
     companion object {
         fun ok(output: String) = DeviceResult(true, output)
         fun fail(error: String) = DeviceResult(false, error = error)
+        fun image(base64: String, output: String = "已捕获屏幕截图") =
+            DeviceResult(true, output, imageBase64 = base64)
     }
 }
 

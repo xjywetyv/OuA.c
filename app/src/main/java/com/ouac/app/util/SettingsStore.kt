@@ -137,6 +137,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("sandbox_enabled", true)
         set(value) = prefs.edit().putBoolean("sandbox_enabled", value).apply()
 
+    /** v3.0 语音播报：AI 回复后自动朗读 */
+    var voiceReplyEnabled: Boolean
+        get() = prefs.getBoolean("voice_reply", false)
+        set(value) = prefs.edit().putBoolean("voice_reply", value).apply()
+
+    /** v3.0 视觉增强：截图工具返回图片供模型分析 */
+    var visionEnabled: Boolean
+        get() = prefs.getBoolean("vision_enabled", true)
+        set(value) = prefs.edit().putBoolean("vision_enabled", value).apply()
+
     /** 危险操作是否允许「本次会话始终允许」（内存态，不持久化更安全） */
     @Volatile
     var sessionAllowAll: Boolean = false

@@ -90,7 +90,7 @@ class OpenAICompatibleProvider(override val config: ProviderConfig) : AIProvider
         }
         val root = JsonObject().apply {
             addProperty("model", config.model)
-            add("messages", gson.toJsonTree(finalMessages))
+            add("messages", openAiMessagesJson(finalMessages))
             add("tools", gson.toJsonTree(toolArray))
             addProperty("tool_choice", "auto")
             addProperty("temperature", 0.2)
@@ -144,11 +144,35 @@ class OpenAICompatibleProvider(override val config: ProviderConfig) : AIProvider
                 "input_schema" to it.parameters
             )
         }
+        val messagesJson = JsonArray()
+        messages.forEach { m ->
+            val o = JsonObject()
+            o.addProperty("role", if (m.role == "assistant") "assistant" else "user")
+            val imgs = m.images?.filter { it.isNotBlank() }.orEmpty()
+            if (imgs.isEmpty()) {
+                o.addProperty("content", m.content ?: "")
+            } else {
+                val parts = JsonArray()
+                if (!m.content.isNullOrBlank()) parts.add(JsonObject().apply {
+                    addProperty("type", "text"); addProperty("text", m.content)
+                })
+                imgs.forEach { b64 -> parts.add(JsonObject().apply {
+                    addProperty("type", "image")
+                    add("source", JsonObject().apply {
+                        addProperty("type", "base64")
+                        addProperty("media_type", "image/jpeg")
+                        addProperty("data", b64)
+                    })
+                }) }
+                o.add("content", parts)
+            }
+            messagesJson.add(o)
+        }
         val root = JsonObject().apply {
             addProperty("model", config.model)
             addProperty("max_tokens", 4096)
             if (config.systemPrompt.isNotBlank()) addProperty("system", config.systemPrompt)
-            add("messages", gson.toJsonTree(messages))
+            add("messages", messagesJson)
             add("tools", gson.toJsonTree(toolArray))
         }
         val request = buildRequest(
@@ -169,10 +193,18 @@ class OpenAICompatibleProvider(override val config: ProviderConfig) : AIProvider
         val url = "$base/models/${config.model}:generateContent?key=${bearer()}"
         val contents = JsonArray()
         messages.filter { it.role != "system" }.forEach { m ->
-            val part = JsonObject()
-            part.addProperty("text", m.content ?: "")
+            val parts = JsonArray()
+            if (!m.content.isNullOrBlank()) parts.add(JsonObject().apply { addProperty("text", m.content) })
+            m.images?.filter { it.isNotBlank() }?.forEach { b64 ->
+                parts.add(JsonObject().apply {
+                    add("inline_data", JsonObject().apply {
+                        addProperty("mime_type", "image/jpeg")
+                        addProperty("data", b64)
+                    })
+                })
+            }
             val content = JsonObject()
-            content.add("parts", JsonArray().apply { add(part) })
+            content.add("parts", parts)
             content.addProperty("role", if (m.role == "assistant") "model" else "user")
             contents.add(content)
         }
@@ -195,6 +227,57 @@ class OpenAICompatibleProvider(override val config: ProviderConfig) : AIProvider
         if (config.systemPrompt.isBlank()) return messages
         if (messages.firstOrNull()?.role == "system") return messages
         return listOf(ChatMessage("system", config.systemPrompt)) + messages
+    }
+
+    // ---------- v3.0 多模态消息构建 ----------
+    /** OpenAI Chat：把一条消息转成带图片 part 的 content（无图时退化为纯字符串） */
+    private fun openAiContent(m: ChatMessage): Any {
+        val imgs = m.images?.filter { it.isNotBlank() }.orEmpty()
+        if (imgs.isEmpty()) return m.content ?: ""
+        val parts = JsonArray()
+        if (!m.content.isNullOrBlank()) {
+            parts.add(JsonObject().apply {
+                addProperty("type", "text")
+                addProperty("text", m.content)
+            })
+        }
+        imgs.forEach { b64 ->
+            parts.add(JsonObject().apply {
+                addProperty("type", "image_url")
+                add("image_url", JsonObject().apply {
+                    addProperty("url", "data:image/jpeg;base64,$b64")
+                })
+            })
+        }
+        return parts
+    }
+
+    /** 构造 OpenAI Chat messages 数组（含 tool_calls / tool_call_id / images） */
+    private fun openAiMessagesJson(messages: List<ChatMessage>): JsonArray {
+        val arr = JsonArray()
+        messages.forEach { m ->
+            val o = JsonObject()
+            o.addProperty("role", m.role)
+            o.add("content", gson.toJsonTree(openAiContent(m)))
+            m.toolCallId?.let { o.addProperty("tool_call_id", it) }
+            m.name?.let { o.addProperty("name", it) }
+            m.toolCalls?.let { calls ->
+                val tcArr = JsonArray()
+                calls.forEach { c ->
+                    val tc = JsonObject()
+                    tc.addProperty("id", c.id)
+                    tc.addProperty("type", c.type)
+                    tc.add("function", JsonObject().apply {
+                        addProperty("name", c.function.name)
+                        addProperty("arguments", c.function.arguments)
+                    })
+                    tcArr.add(tc)
+                }
+                o.add("tool_calls", tcArr)
+            }
+            arr.add(o)
+        }
+        return arr
     }
 
     // ---------- 响应解析 ----------

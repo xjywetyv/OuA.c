@@ -286,6 +286,31 @@ object ToolDefinitions {
             ), RiskLevel.SAFE
         ),
 
+        // ---------- v3.0 自动化工具 ----------
+        Tool(
+            ToolDefinition(
+                "list_automations",
+                "列出已保存的自动化流程（名称、触发词、步骤数）。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "run_automation",
+                "按名称或 id 运行一个已保存的自动化流程，会顺序执行其中所有工具步骤（每步仍会按风险确认）。",
+                schema(mapOf("name" to p("string", "自动化名称或 id")), listOf("name"))
+            ), RiskLevel.MODERATE
+        ),
+
+        // ---------- v3.0 视觉工具 ----------
+        Tool(
+            ToolDefinition(
+                "see_screen",
+                "【视觉】截取当前屏幕并把画面交给你看。调用后你会收到一张真实截图，可据此理解界面并用 click/swipe/click_text 操作。需要 Shizuku 授权。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+
         // ---------- 真实设备工具：状态读取（低风险，AI 可自由调用） ----------
         Tool(
             ToolDefinition(

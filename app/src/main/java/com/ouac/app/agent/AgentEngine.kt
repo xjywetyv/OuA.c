@@ -8,6 +8,8 @@ import com.ouac.app.ai.ProviderManager
 import com.ouac.app.ai.ToolCall
 import com.ouac.app.ai.ToolDefinitions
 import com.ouac.app.ai.ToolFunction
+import com.ouac.app.agent.automation.AutomationEngine
+import com.ouac.app.agent.automation.AutomationStore
 import com.ouac.app.device.DeviceAction
 import com.ouac.app.device.DeviceController
 import com.ouac.app.device.DeviceResult
@@ -38,7 +40,9 @@ class AgentEngine(
     private val providerManager: ProviderManager,
     private val deviceController: DeviceController,
     private val approvalManager: ApprovalManager,
-    private val store: SettingsStore
+    private val store: SettingsStore,
+    private val automationStore: AutomationStore? = null,
+    private val automationEngine: AutomationEngine? = null
 ) {
 
     private val gson = Gson()
@@ -81,7 +85,10 @@ class AgentEngine(
         val maxRounds = store.maxRounds.coerceIn(1, 20)
         for (round in 1..maxRounds) {
             emit(AgentStep.Phase.ROUND, "第 $round/$maxRounds 轮 · 请求模型")
-            val response: AIResponse = providerManager.chat(history, ToolDefinitions.definitions)
+            // v3.0：视觉开关关闭时不向模型暴露 see_screen，避免无图模型误调用
+            val tools = if (store.visionEnabled) ToolDefinitions.definitions
+            else ToolDefinitions.definitions.filterNot { it.name == "see_screen" }
+            val response: AIResponse = providerManager.chat(history, tools)
 
             if (response.isError) {
                 // 429 限额属于可恢复的临时状态，单独标记 RETRY
@@ -123,13 +130,38 @@ class AgentEngine(
                 val risk = RiskEvaluator.assess(action)
                 emit(AgentStep.Phase.RISK, "工具 ${action.name} · 风险等级：$risk")
 
-                val approved = approvalManager.authorize(action, risk)
-                val result: DeviceResult = if (approved) {
-                    emit(AgentStep.Phase.TOOL, "执行 ${action.describe()}")
-                    deviceController.execute(action)
-                } else {
-                    emit(AgentStep.Phase.TOOL, "已拒绝：${action.name}")
-                    DeviceResult.fail("用户拒绝执行该操作")
+                // v3.0 自动化工具：list_automations / run_automation 不经过设备层，直接处理
+                val result: DeviceResult = when (action.name) {
+                    "list_automations" -> {
+                        emit(AgentStep.Phase.TOOL, "列出自动化流程")
+                        DeviceResult.ok(automationStore?.listMarkdown() ?: "（自动化不可用）")
+                    }
+                    "run_automation" -> {
+                        val name = args["name"]?.toString().orEmpty()
+                        val target = automationStore?.list()?.find {
+                            it.id.equals(name, true) || it.name == name
+                                || it.triggers.split(",").any { t -> t.trim().equals(name, true) }
+                        }
+                        if (target == null || automationEngine == null) {
+                            DeviceResult.fail("未找到自动化：$name。可用流程见 list_automations。")
+                        } else {
+                            emit(AgentStep.Phase.TOOL, "运行自动化「${target.name}」(${target.steps.size} 步)")
+                            val results = automationEngine.run(target)
+                            val report = automationEngine.report(results)
+                            emit(AgentStep.Phase.RESULT, report)
+                            DeviceResult.ok(report)
+                        }
+                    }
+                    else -> {
+                        val approved = approvalManager.authorize(action, risk)
+                        if (approved) {
+                            emit(AgentStep.Phase.TOOL, "执行 ${action.describe()}")
+                            deviceController.execute(action)
+                        } else {
+                            emit(AgentStep.Phase.TOOL, "已拒绝：${action.name}")
+                            DeviceResult.fail("用户拒绝执行该操作")
+                        }
+                    }
                 }
 
                 emit(AgentStep.Phase.RESULT, if (result.success) "成功 · ${result.output}" else "失败 · ${result.error}")
@@ -144,7 +176,9 @@ class AgentEngine(
                                 "error" to result.error
                             )
                         ),
-                        toolCallId = call.id
+                        toolCallId = call.id,
+                        // v3.0 视觉：截图结果随 tool 消息把图片回灌给模型，形成「看→懂→做」闭环
+                        images = result.imageBase64?.let { listOf(it) }
                     )
                 )
             }
@@ -160,7 +194,9 @@ class AgentEngine(
      * 文本工具协议——让免费网关模型也能真实执行工具，而不是只说不做。
      */
     private fun deviceCapabilityPrompt(): String {
-        val toolNames = ToolDefinitions.ALL.joinToString("、") { it.definition.name }
+        val toolNames = (if (store.visionEnabled) ToolDefinitions.ALL
+        else ToolDefinitions.ALL.filterNot { it.definition.name == "see_screen" })
+            .joinToString("、") { it.definition.name }
         return "【OuA.c 设备能力】你现在连接到一台真实的 Android 手机，可以通过工具真实读取状态、操控界面和系统。" +
             "当用户要求查看电量/网络/设备信息、打开应用或设置、点击/输入、播报、写剪贴板、设置闹钟日历、控制媒体等时，" +
             "你必须调用对应工具去真实执行，绝不能假装完成或编造结果。执行后依据工具返回的结果如实回答。" +
@@ -168,6 +204,9 @@ class AgentEngine(
             "若当前模型不支持原生 function calling，请改用下面的文本协议发起工具调用（每行一个，可连续多个）：" +
             "「<<TOOL>>{\"name\":\"工具名\",\"arguments\":{...JSON参数...}}」" +
             "例如查询电量：<<TOOL>>{\"name\":\"get_battery\",\"arguments\":{}}。" +
+            "用户说要跑某个自动化/流程时，先用 list_automations 找到名称，再用 run_automation 运行。" +
+            (if (store.visionEnabled) "【视觉操作】当你需要理解屏幕上正在显示什么、或要按画面内容操作时，先调用 see_screen 工具——你会收到真实截图，" +
+                "据此判断界面元素位置，再用 click/swipe/click_text 操作，必要时再次 see_screen 验证结果，形成「看→懂→做→再看」闭环。" else "") +
             "一次只在你确实需要读取真实数据或改变设备状态时发起工具调用；普通聊天直接回答。"
     }
 

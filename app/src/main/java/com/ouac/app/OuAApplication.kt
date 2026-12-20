@@ -2,6 +2,8 @@ package com.ouac.app
 
 import android.app.Application
 import com.ouac.app.agent.AgentEngine
+import com.ouac.app.agent.automation.AutomationEngine
+import com.ouac.app.agent.automation.AutomationStore
 import com.ouac.app.agent.skill.SkillStore
 import com.ouac.app.agent.skill.SkillsCatalog
 import com.ouac.app.ai.ProviderManager
@@ -23,6 +25,10 @@ class OuAApplication : Application() {
         private set
     lateinit var skillStore: SkillStore
         private set
+    lateinit var automationStore: AutomationStore
+        private set
+    lateinit var automationEngine: AutomationEngine
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -33,7 +39,10 @@ class OuAApplication : Application() {
         SkillsCatalog.reloadInstalled(skillStore)
         deviceController = DeviceController(this)
         approvalManager = ApprovalManager(store)
-        agentEngine = AgentEngine(providerManager, deviceController, approvalManager, store)
+        automationStore = AutomationStore.get(this)
+        automationEngine = AutomationEngine(deviceController, approvalManager, automationStore)
+        agentEngine = AgentEngine(providerManager, deviceController, approvalManager, store,
+            automationStore, automationEngine)
     }
 
     companion object {

@@ -39,12 +39,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Settings
@@ -106,6 +108,20 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { }
 
+    /** v3.0 语音输入：识别结果直接作为一条指令发送 */
+    private val voiceLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val spoken = com.ouac.app.voice.VoiceInput(this).extractText(result.data)
+            if (!spoken.isNullOrBlank() && ::vm.isInitialized) {
+                vm.send(spoken)
+            } else {
+                Toast.makeText(this, "没有识别到语音，请重试", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     /** 接收首页快捷磁贴发出的指令（深度思考 / 联网搜索），直接执行而非塞文本 */
     private val shortcutReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -150,6 +166,9 @@ class MainActivity : ComponentActivity() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS)
             != PackageManager.PERMISSION_GRANTED
         ) needed.add(Manifest.permission.SEND_SMS)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) needed.add(Manifest.permission.RECORD_AUDIO)
         if (needed.isNotEmpty()) requestPerms.launch(needed.toTypedArray())
 
         setContent {
@@ -163,7 +182,14 @@ class MainActivity : ComponentActivity() {
                 paletteStyle = paletteStyle,
                 pureBlack = pureBlack
             ) {
-                ChatScreen(vm = vm)
+                ChatScreen(
+                    vm = vm,
+                    onVoice = {
+                        val vi = com.ouac.app.voice.VoiceInput(this@MainActivity)
+                        if (vi.isAvailable()) voiceLauncher.launch(vi.intent())
+                        else Toast.makeText(this@MainActivity, "设备不支持语音识别", Toast.LENGTH_SHORT).show()
+                    }
+                )
             }
         }
     }
@@ -181,7 +207,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(vm: MainViewModel) {
+fun ChatScreen(vm: MainViewModel, onVoice: () -> Unit = {}) {
     val context = LocalContext.current
     val messages by vm.messages.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
@@ -228,6 +254,10 @@ fun ChatScreen(vm: MainViewModel) {
                 },
                 onTools = {
                     context.startActivity(Intent(context, ToolsActivity::class.java))
+                    scope.launch { drawerState.close() }
+                },
+                onAutomations = {
+                    context.startActivity(Intent(context, AutomationsActivity::class.java))
                     scope.launch { drawerState.close() }
                 },
                 onSettings = {
@@ -306,6 +336,16 @@ fun ChatScreen(vm: MainViewModel) {
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.Bottom
                         ) {
+                            // v3.0 语音：按住说话直接发指令
+                            androidx.compose.material3.FloatingActionButton(
+                                onClick = { if (!running) onVoice() },
+                                modifier = Modifier.size(52.dp),
+                                containerColor = EtaColors.Purple.copy(alpha = 0.14f),
+                                contentColor = EtaColors.Purple
+                            ) {
+                                Icon(Icons.Default.Mic, contentDescription = "语音输入")
+                            }
+                            Spacer(Modifier.width(8.dp))
                             OutlinedTextField(
                                 value = input,
                                 onValueChange = { input = it },
@@ -367,6 +407,7 @@ fun ChatScreen(vm: MainViewModel) {
                                     onSkills = { context.startActivity(Intent(context, SkillsActivity::class.java)) },
                                     onSandbox = { context.startActivity(Intent(context, SandboxActivity::class.java)) },
                                     onTools = { context.startActivity(Intent(context, ToolsActivity::class.java)) },
+                                    onAutomations = { context.startActivity(Intent(context, AutomationsActivity::class.java)) },
                                     onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java)) }
                                 )
                                 DeviceStatusWidget(
@@ -499,6 +540,7 @@ private fun AppDrawer(
     onSkills: () -> Unit,
     onSandbox: () -> Unit,
     onTools: () -> Unit,
+    onAutomations: () -> Unit,
     onSettings: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -531,6 +573,7 @@ private fun AppDrawer(
             DrawerItem(Icons.Default.Bolt, "新对话", EtaColors.Blue, onNewChat)
             DrawerItem(Icons.Default.Extension, "技能中心", EtaColors.Green, onSkills)
             DrawerItem(Icons.Default.Build, "工具箱", EtaColors.Teal, onTools)
+            DrawerItem(Icons.Default.AutoAwesome, "自动化", EtaColors.Indigo, onAutomations)
             DrawerItem(Icons.Default.Terminal, "AI 沙盒", EtaColors.Purple, onSandbox)
             DrawerItem(Icons.Default.Settings, "设置", EtaColors.Slate, onSettings)
 

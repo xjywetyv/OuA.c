@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
@@ -119,6 +120,7 @@ fun QuickTilesWidget(
     onSkills: () -> Unit,
     onSandbox: () -> Unit,
     onTools: () -> Unit,
+    onAutomations: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -127,6 +129,7 @@ fun QuickTilesWidget(
         TileData("新对话", Icons.AutoMirrored.Filled.Chat, EtaColors.Blue, onNewChat),
         TileData("技能中心", Icons.Default.Extension, EtaColors.Green, onSkills),
         TileData("工具箱", Icons.Default.Build, EtaColors.Teal, onTools),
+        TileData("自动化", Icons.Default.AutoAwesome, EtaColors.Indigo, onAutomations),
         TileData("AI 沙盒", Icons.Default.Terminal, EtaColors.Purple, onSandbox),
         TileData("联网搜索", Icons.Default.Search, EtaColors.Amber, {
             context.sendBroadcast(Intent("com.ouac.app.ACTION_WEB_SEARCH_SHORTCUT"))

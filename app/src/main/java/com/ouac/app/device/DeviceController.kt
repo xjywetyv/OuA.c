@@ -17,6 +17,10 @@ import com.ouac.app.agent.web.WebSearch
 import com.ouac.app.service.OuAAccessibilityService
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -104,6 +108,9 @@ class DeviceController(private val context: Context) {
             "click" -> click(int("x"), int("y"))
             "swipe" -> swipe(int("x1"), int("y1"), int("x2"), int("y2"), int("duration", 300).toLong())
             "input_text" -> inputText(str("text"))
+
+            // ===== v3.0 视觉工具 =====
+            "see_screen" -> captureScreenBase64()
 
             // ===== 真实设备工具：状态读取 =====
             "get_battery" -> shizuku.getBattery()
@@ -240,6 +247,33 @@ class DeviceController(private val context: Context) {
             }
         } catch (_: Exception) {
             DeviceResult.ok("滑动指令已发出")
+        }
+    }
+
+    /** v3.0 视觉：截取屏幕并压缩为 base64 JPEG（最长边 1280，质量 72），交给多模态模型分析 */
+    private fun captureScreenBase64(): DeviceResult {
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
+        val path = File(dir, "vision_${System.currentTimeMillis()}.png").absolutePath
+        val shot = shizuku.screenshot(path)
+        if (!shot.success) return DeviceResult.fail("截图失败：${shot.error}")
+        return try {
+            val original = BitmapFactory.decodeFile(path)
+                ?: return DeviceResult.fail("截图解码失败")
+            val maxSide = 1280
+            val scale = (maxSide.toFloat() / maxOf(original.width, original.height)).coerceAtMost(1f)
+            val bitmap = if (scale < 1f) Bitmap.createScaledBitmap(
+                original, (original.width * scale).toInt(), (original.height * scale).toInt(), true
+            ) else original
+            val dims = "${bitmap.width}×${bitmap.height}"
+            val baos = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 72, baos)
+            val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            if (bitmap !== original) bitmap.recycle()
+            original.recycle()
+            File(path).delete()
+            DeviceResult.image(b64, "已捕获当前屏幕（$dims），请分析画面内容。")
+        } catch (e: Exception) {
+            DeviceResult.fail("截图处理失败：${e.message}")
         }
     }
 

@@ -93,6 +93,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _sandboxEnabled = MutableStateFlow(store.sandboxEnabled)
     val sandboxEnabled: StateFlow<Boolean> = _sandboxEnabled.asStateFlow()
 
+    private val _voiceReplyEnabled = MutableStateFlow(store.voiceReplyEnabled)
+    val voiceReplyEnabled: StateFlow<Boolean> = _voiceReplyEnabled.asStateFlow()
+
+    private val _visionEnabled = MutableStateFlow(store.visionEnabled)
+    val visionEnabled: StateFlow<Boolean> = _visionEnabled.asStateFlow()
+
     init {
         refreshStatus()
         viewModelScope.launch {
@@ -152,6 +158,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         showToast(if (enabled) "AI 沙盒已开启（新会话生效）" else "AI 沙盒已关闭（新会话生效）")
     }
 
+    fun setVoiceReplyEnabled(enabled: Boolean) {
+        _voiceReplyEnabled.value = enabled
+        store.voiceReplyEnabled = enabled
+        showToast(if (enabled) "语音播报已开启" else "语音播报已关闭")
+    }
+
+    fun setVisionEnabled(enabled: Boolean) {
+        _visionEnabled.value = enabled
+        store.visionEnabled = enabled
+        application.agentEngine.clearHistory()
+        showToast(if (enabled) "视觉能力已开启（新会话生效）" else "视觉能力已关闭（新会话生效）")
+    }
+
     fun send(text: String) {
         if (text.isBlank() || _running.value) return
         append(UiMessage(role = UiMessage.Role.USER, text = text))
@@ -160,6 +179,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val answer = application.agentEngine.run(text)
                 append(UiMessage(role = UiMessage.Role.ASSISTANT, text = answer))
+                // v3.0 语音播报：开启后自动朗读回复（去掉 Markdown 标记，取前 200 字）
+                if (store.voiceReplyEnabled && answer.isNotBlank()) {
+                    val spoken = answer.replace(Regex("```[\\s\\S]*?```"), "代码略")
+                        .replace("**", "").replace("`", "").replace("#", "")
+                        .trim().take(200)
+                    application.deviceController.deviceTools().speak(spoken)
+                }
             } catch (e: Exception) {
                 append(UiMessage(role = UiMessage.Role.ERROR, text = "错误：${e.message}"))
             } finally {

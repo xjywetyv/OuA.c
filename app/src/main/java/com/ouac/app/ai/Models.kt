@@ -10,7 +10,9 @@ data class ChatMessage(
     val toolCalls: List<ToolCall>? = null,
     @SerializedName("tool_call_id")
     val toolCallId: String? = null,
-    val name: String? = null
+    val name: String? = null,
+    /** v3.0 多模态：随消息一起发送的截图（base64，不含 data: 前缀）。仅视觉模型使用。 */
+    val images: List<String>? = null
 )
 
 /** 一次工具调用（OpenAI function calling 格式） */

@@ -36,6 +36,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SmartToy
@@ -286,6 +289,37 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("打开沙盒终端 / 文件 / 审计") }
                 }
+            }
+
+            // ===== v3.0 感知与自动化 =====
+            EtaSectionLabel("感知与自动化（v3.0）")
+            EtaCard {
+                val voiceReply by vm.voiceReplyEnabled.collectAsStateWithLifecycle()
+                val visionEnabled by vm.visionEnabled.collectAsStateWithLifecycle()
+                EtaRow(
+                    icon = Icons.Default.Mic,
+                    iconColor = EtaColors.Purple,
+                    title = "语音播报回复",
+                    subtitle = "AI 回复后自动朗读（需设备支持 TTS）",
+                    trailing = { Switch(checked = voiceReply, onCheckedChange = { vm.setVoiceReplyEnabled(it) }) }
+                )
+                EtaDivider()
+                EtaRow(
+                    icon = Icons.Default.Visibility,
+                    iconColor = EtaColors.Blue,
+                    title = "视觉能力（see_screen）",
+                    subtitle = "让 AI 截图并看懂屏幕，需模型支持图片输入",
+                    trailing = { Switch(checked = visionEnabled, onCheckedChange = { vm.setVisionEnabled(it) }) }
+                )
+                EtaDivider()
+                EtaRow(
+                    icon = Icons.Default.AutoAwesome,
+                    iconColor = EtaColors.Indigo,
+                    title = "自动化流程",
+                    subtitle = "把多个工具串成一条可触发的工作流",
+                    onClick = { context.startActivity(Intent(context, AutomationsActivity::class.java)) },
+                    showArrow = true
+                )
             }
 
             // ===== 工具 =====

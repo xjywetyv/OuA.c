@@ -18,6 +18,9 @@ import com.ouac.app.service.OuAAccessibilityService
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 统一设备操控门面：把 AI 的工具调用分发到无障碍或 Shizuku。
@@ -31,9 +34,11 @@ class DeviceController(private val context: Context) {
     private val schedule by lazy { ScheduledTaskStore.get(context) }
     private val sandbox by lazy { SandboxEngine.get(context, this) }
     private val distro by lazy { DistroManager.get(context, this) }
+    private val deviceTools by lazy { DeviceTools(context) }
 
     fun sandbox(): SandboxEngine = sandbox
     fun distro(): DistroManager = distro
+    fun deviceTools(): DeviceTools = deviceTools
 
     fun isAccessibilityReady(): Boolean = a11y != null
     fun isShizukuReady(): Boolean = shizuku.isAvailable()
@@ -57,6 +62,8 @@ class DeviceController(private val context: Context) {
         fun str(key: String): String = a[key]?.toString() ?: ""
         fun int(key: String, def: Int = 0): Int =
             (a[key] as? Number)?.toInt() ?: str(key).toIntOrNull() ?: def
+        fun long(key: String, def: Long = 0L): Long =
+            (a[key] as? Number)?.toLong() ?: str(key).toLongOrNull() ?: def
         fun bool(key: String): Boolean = a[key] as? Boolean ?: str(key).toBoolean()
 
         return when (action.name) {
@@ -97,6 +104,50 @@ class DeviceController(private val context: Context) {
             "click" -> click(int("x"), int("y"))
             "swipe" -> swipe(int("x1"), int("y1"), int("x2"), int("y2"), int("duration", 300).toLong())
             "input_text" -> inputText(str("text"))
+
+            // ===== 真实设备工具：状态读取 =====
+            "get_battery" -> shizuku.getBattery()
+            "get_network" -> shizuku.getNetwork()
+            "get_device_info" -> shizuku.getDeviceInfo()
+            "get_foreground_app" -> {
+                val a = a11y?.foregroundPackage()
+                if (!a.isNullOrBlank()) DeviceResult.ok("当前前台应用：$a")
+                else shizuku.getForegroundApp()
+            }
+            "get_date_time" -> DeviceResult.ok(
+                SimpleDateFormat("yyyy年MM月dd日 HH:mm:ss E", Locale.CHINA).format(Date())
+            )
+            "get_screen_timeout" -> shizuku.getScreenTimeout().let {
+                DeviceResult.ok("屏幕超时：${it.output.ifBlank { it.error }} ms")
+            }
+
+            // ===== 真实设备工具：界面/系统操作 =====
+            "click_text" -> clickByText(str("text"))
+            "open_notifications" -> run { a11y?.notifications(); DeviceResult.ok("已展开通知栏") }
+            "open_quick_settings" -> run { a11y?.quickSettings(); DeviceResult.ok("已展开快捷设置") }
+            "open_recents" -> run { a11y?.recents(); DeviceResult.ok("已打开最近任务") }
+            "lock_screen" ->
+                if (a11y?.lockScreen() == true) DeviceResult.ok("已锁屏")
+                else DeviceResult.fail("锁屏失败：无障碍服务未开启或系统版本不支持")
+            "clipboard_write" -> deviceTools.writeClipboard(str("text"))
+            "speak" -> deviceTools.speak(str("text"))
+            "toast" -> deviceTools.toast(str("text"))
+            "open_url" -> deviceTools.openUrl(str("url"))
+            "dial" -> deviceTools.dial(str("number"))
+            "share_text" -> deviceTools.shareText(str("text"))
+            "open_settings" -> deviceTools.openSettings(str("section"))
+            "set_alarm" -> deviceTools.setAlarm(int("hour"), int("minute"), str("label"))
+            "add_calendar_event" -> deviceTools.addCalendarEvent(
+                str("title"), long("start_ms"), int("duration_minutes", 60).toLong()
+            )
+            "media_control" -> shizuku.mediaKey(str("action"))
+            "vibrate" -> deviceTools.vibrate(int("ms", 200).toLong())
+            "set_screen_timeout" -> shizuku.setScreenTimeout(int("ms", 30000).toLong()).let {
+                DeviceResult.ok("屏幕超时已设为 ${int("ms", 30000)} ms")
+            }
+            "set_mobile_data" -> shizuku.setMobileData(bool("enabled"))
+            "force_stop_app" -> shizuku.forceStopApp(str("package"))
+
             "shell" -> {
                 // AI 的 shell 命令统一走沙盒：危险拦截 + 路径隔离 + 审计
                 val r = sandbox.execute(str("command"))
@@ -154,6 +205,10 @@ class DeviceController(private val context: Context) {
             }
             "install_apk" -> shizuku.installApk(str("path"))
             "uninstall_app" -> shizuku.uninstallApp(str("package"))
+            "clear_app_cache" -> shizuku.clearAppCache(str("package")).let {
+                if (it.success) DeviceResult.ok("已清除 ${str("package")} 的全部数据")
+                else it
+            }
             "make_call" -> makeCall(str("number"))
             "send_sms" -> sendSms(str("number"), str("text"))
             else -> DeviceResult.fail("未知操作：${action.name}")
@@ -186,6 +241,14 @@ class DeviceController(private val context: Context) {
         } catch (_: Exception) {
             DeviceResult.ok("滑动指令已发出")
         }
+    }
+
+    private fun clickByText(text: String): DeviceResult {
+        val service = a11y ?: return DeviceResult.fail("无障碍服务未开启")
+        val node = service.findNodeByText(text)
+            ?: return DeviceResult.fail("屏幕上未找到文字：$text")
+        return if (service.clickNode(node)) DeviceResult.ok("已点击：$text")
+        else DeviceResult.fail("控件不可点击：$text")
     }
 
     private fun inputText(text: String): DeviceResult {

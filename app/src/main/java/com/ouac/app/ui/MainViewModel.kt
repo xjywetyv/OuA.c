@@ -5,6 +5,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ouac.app.OuAApplication
 import com.ouac.app.ai.ProviderConfig
+import com.ouac.app.ai.ToolDefinitions
+import com.ouac.app.device.DeviceAction
+import com.ouac.app.device.DeviceResult
 import com.ouac.app.device.RiskLevel
 import com.ouac.app.security.ApprovalManager
 import com.ouac.app.ui.theme.AccentSeed
@@ -214,5 +217,63 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun resetUsage() {
         application.providerManager.resetUsage()
         showToast("额度统计已重置")
+    }
+
+    // ---------- 工具箱：直接执行真实设备工具 ----------
+    /** 全部工具及其风险等级（供工具箱展示） */
+    fun allTools(): List<Pair<com.ouac.app.ai.ToolDefinition, RiskLevel>> =
+        ToolDefinitions.ALL.map { it.definition to it.risk }
+
+    /** 工具的参数 schema（properties 名称→类型描述，required 列表） */
+    data class ToolSchema(
+        val properties: List<Prop>,
+        val required: List<String>
+    ) {
+        data class Prop(val name: String, val type: String, val description: String, val default: String)
+    }
+
+    fun toolSchema(name: String): ToolSchema {
+        val def = ToolDefinitions.ALL.firstOrNull { it.definition.name == name }?.definition
+            ?: return ToolSchema(emptyList(), emptyList())
+        val root = def.parameters
+        @Suppress("UNCHECKED_CAST")
+        val props = (root["properties"] as? Map<String, Map<String, Any>>) ?: emptyMap()
+        @Suppress("UNCHECKED_CAST")
+        val required = (root["required"] as? List<String>) ?: emptyList()
+        val list = props.map { (key, meta) ->
+            ToolSchema.Prop(
+                name = key,
+                type = (meta["type"] as? String) ?: "string",
+                description = (meta["description"] as? String) ?: "",
+                default = ""
+            )
+        }
+        return ToolSchema(list, required)
+    }
+
+    /**
+     * 工具箱直接执行一个工具：仍走风险评估与授权，与 AI 调用完全同一条链路。
+     * 参数由 UI 收集为字符串，这里按 schema 类型转换为 Int/Boolean。
+     */
+    suspend fun runTool(name: String, rawArgs: Map<String, String>): DeviceResult {
+        val schema = toolSchema(name)
+        val typed = mutableMapOf<String, Any?>()
+        rawArgs.forEach { (k, v) ->
+            if (v.isBlank()) return@forEach
+            val prop = schema.properties.firstOrNull { it.name == k }
+            typed[k] = when (prop?.type) {
+                "integer", "number" -> v.toIntOrNull() ?: v.toLongOrNull() ?: v
+                "boolean" -> v.equals("true", true) || v == "1"
+                else -> v
+            }
+        }
+        val action = DeviceAction(name, typed, "manual_${System.currentTimeMillis()}")
+        val risk = ToolDefinitions.riskOf(name)
+        val approved = application.approvalManager.authorize(action, risk)
+        return if (approved) {
+            application.deviceController.execute(action)
+        } else {
+            DeviceResult.fail("已取消执行")
+        }
     }
 }

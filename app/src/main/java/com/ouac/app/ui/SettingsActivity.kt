@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -254,6 +255,15 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     title = "技能中心",
                     subtitle = "安装 / 管理 Skills（GitHub · ZIP · Markdown）",
                     onClick = { context.startActivity(Intent(context, SkillsActivity::class.java)) },
+                    showArrow = true
+                )
+                EtaDivider()
+                EtaRow(
+                    icon = Icons.Default.Build,
+                    iconColor = EtaColors.Teal,
+                    title = "工具箱",
+                    subtitle = "浏览并直接运行 AI 可调用的全部真实设备工具",
+                    onClick = { context.startActivity(Intent(context, ToolsActivity::class.java)) },
                     showArrow = true
                 )
                 EtaDivider()

@@ -59,6 +59,11 @@
             android:exported="false"
             android:label="技能中心" />
 
+        <activity
+            android:name=".ui.ToolsActivity"
+            android:exported="false"
+            android:label="工具箱" />
+
         <!-- 无障碍服务：设备操控的核心通道 -->
         <service
             android:name=".service.OuAAccessibilityService"

@@ -66,6 +66,7 @@ class OuAWidgetProvider : AppWidgetProvider() {
             // 4 个快捷按钮
             views.setOnClickPendingIntent(R.id.widget_btn_chat, activityIntent(context, "com.ouac.app.ui.MainActivity"))
             views.setOnClickPendingIntent(R.id.widget_btn_skills, activityIntent(context, "com.ouac.app.ui.SkillsActivity"))
+            views.setOnClickPendingIntent(R.id.widget_btn_tools, activityIntent(context, "com.ouac.app.ui.ToolsActivity"))
             views.setOnClickPendingIntent(R.id.widget_btn_sandbox, activityIntent(context, "com.ouac.app.ui.SandboxActivity"))
             views.setOnClickPendingIntent(R.id.widget_btn_settings, activityIntent(context, "com.ouac.app.ui.SettingsActivity"))
 

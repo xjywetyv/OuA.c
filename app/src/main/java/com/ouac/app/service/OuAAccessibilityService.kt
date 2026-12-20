@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Path
+import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -116,6 +117,42 @@ class OuAAccessibilityService : AccessibilityService() {
 
     fun back() = performGlobalAction(GLOBAL_ACTION_BACK)
     fun home() = performGlobalAction(GLOBAL_ACTION_HOME)
+
+    /** 展开通知栏 */
+    fun notifications() = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+    /** 展开快捷设置 */
+    fun quickSettings() = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+    /** 最近任务 / 多任务 */
+    fun recents() = performGlobalAction(GLOBAL_ACTION_RECENTS)
+    /** 锁屏（Android 9+，低版本返回 false） */
+    fun lockScreen(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+        } else false
+
+    /** 读取当前前台应用的包名（来自无障碍窗口根节点） */
+    fun foregroundPackage(): String? = rootInActiveWindow?.packageName?.toString()
+
+    /** 屏幕文字节点查找：返回匹配文本的节点（供「按文本点击」工具使用） */
+    fun findNodeByText(text: String): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        return findByText(root, text)
+    }
+
+    private fun findByText(node: AccessibilityNodeInfo?, text: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+        val nodeText = node.text?.toString()
+        if (nodeText != null && (nodeText == text || nodeText.contains(text, ignoreCase = true))) return node
+        if (node.contentDescription?.toString()?.contains(text, ignoreCase = true) == true) return node
+        for (i in 0 until node.childCount) {
+            findByText(node.getChild(i), text)?.let { return it }
+        }
+        return null
+    }
+
+    /** 点击一个节点（供「按文本点击」工具使用） */
+    fun clickNode(node: AccessibilityNodeInfo): Boolean =
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
 
     companion object {
         @Volatile

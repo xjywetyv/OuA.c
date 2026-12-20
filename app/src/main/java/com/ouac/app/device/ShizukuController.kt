@@ -236,4 +236,68 @@ class ShizukuController(private val packageName: String = "") {
     /** 读取剪贴板（Android 10+ 通过服务，可能需要焦点，失败时给出提示） */
     fun readClipboard(): DeviceResult =
         execute("cmd clipboard get 2>/dev/null || echo '当前系统不支持通过命令读取剪贴板'")
+
+    // ===== 更多真实设备能力：状态读取 + 系统控制 =====
+
+    /** 电池状态：电量/充电状态/温度/电压 */
+    fun getBattery(): DeviceResult = execute(
+        "echo level=\$(dumpsys battery | grep -i 'level:' | awk '{print \$2}')" +
+            " status=\$(dumpsys battery | grep -i 'status:' | awk '{print \$2}')" +
+            " temp=\$(dumpsys battery | grep -i 'temperature:' | awk '{print \$2}')" +
+            " plugged=\$(dumpsys battery | grep -i 'plugged:' | awk '{print \$2}')"
+    )
+
+    /** 网络状态：WiFi 开关、连接类型 */
+    fun getNetwork(): DeviceResult = execute(
+        "echo wifi=\$(svc wifi 2>/dev/null | head -1);" +
+            " data=\$(svc data 2>/dev/null | head -1);" +
+            " \$(ip -4 addr show 2>/dev/null | grep -o 'inet [0-9.]*' | head -3)"
+    )
+
+    /** 设备信息：型号/品牌/安卓版本/ABI */
+    fun getDeviceInfo(): DeviceResult = execute(
+        "echo model=\$(getprop ro.product.model); brand=\$(getprop ro.product.brand);" +
+            " android=\$(getprop ro.build.version.release); sdk=\$(getprop ro.build.version.sdk);" +
+            " abi=\$(getprop ro.product.cpu.abi); serial=\$(getprop ro.serialno)"
+    )
+
+    /** 当前前台应用（dumpsys activity activities） */
+    fun getForegroundApp(): DeviceResult = execute(
+        "dumpsys activity activities 2>/dev/null | grep -m1 -E 'mResumedActivity|topResumedActivity' | sed 's/.*u0 //' | cut -d' ' -f1"
+    )
+
+    /** 屏幕超时时间（毫秒） */
+    fun getScreenTimeout(): DeviceResult = execute("settings get system screen_off_timeout")
+
+    /** 移动数据开关 */
+    fun setMobileData(enabled: Boolean): DeviceResult =
+        execute("svc data ${if (enabled) "enable" else "disable"}")
+
+    /** 强制停止应用 */
+    fun forceStopApp(packageName: String): DeviceResult =
+        execute("am force-stop '$packageName'")
+
+    /** 清除应用缓存（pm clear，会同时清数据，属高风险） */
+    fun clearAppCache(packageName: String): DeviceResult =
+        execute("pm clear '$packageName'")
+
+    /** 打开一个 activity / intent（am start） */
+    fun startIntent(intentUri: String): DeviceResult =
+        execute("am start -a android.intent.action.VIEW -d '$intentUri'")
+
+    /** 发送媒体按键：play/pause/next/prev，keyevent 85/85/87/88 */
+    fun mediaKey(key: String): DeviceResult = execute(
+        when (key.lowercase()) {
+            "next" -> "input keyevent 87"
+            "prev", "previous" -> "input keyevent 88"
+            "pause" -> "input keyevent 85"
+            else -> "input keyevent 85" // play/pause 切换
+        }
+    )
+
+    /** 通过 input 注入文本（无障碍不可用时的兜底） */
+    fun inputTextShell(text: String): DeviceResult {
+        val safe = text.replace("'", "'\\''")
+        return execute("input text '$safe'")
+    }
 }

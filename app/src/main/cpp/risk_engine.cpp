@@ -6,14 +6,16 @@
 static int assess(const std::string& text) {
     static const char* dangerous[] = {
         "shell", "install_apk", "uninstall_app", "make_call",
-        "send_sms", "pm install", "pm uninstall", "rm -rf", "reboot"
+        "send_sms", "pm install", "pm uninstall", "pm clear", "rm -rf", "reboot",
+        "clear_app_cache", "force_stop"
     };
     for (const char* key : dangerous) {
         if (text.find(key) != std::string::npos) return 2; // DANGEROUS
     }
 
     static const char* moderate[] = {
-        "click", "swipe", "input_text", "monkey"
+        "click", "swipe", "input_text", "monkey", "set_mobile_data",
+        "lock_screen", "set_screen_timeout", "clipboard_write", "set_alarm"
     };
     for (const char* key : moderate) {
         if (text.find(key) != std::string::npos) return 1; // MODERATE

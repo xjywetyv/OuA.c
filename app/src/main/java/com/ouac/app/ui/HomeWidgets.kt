@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Memory
@@ -117,6 +118,7 @@ fun QuickTilesWidget(
     onNewChat: () -> Unit,
     onSkills: () -> Unit,
     onSandbox: () -> Unit,
+    onTools: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -124,12 +126,16 @@ fun QuickTilesWidget(
     val tiles = listOf(
         TileData("新对话", Icons.AutoMirrored.Filled.Chat, EtaColors.Blue, onNewChat),
         TileData("技能中心", Icons.Default.Extension, EtaColors.Green, onSkills),
+        TileData("工具箱", Icons.Default.Build, EtaColors.Teal, onTools),
         TileData("AI 沙盒", Icons.Default.Terminal, EtaColors.Purple, onSandbox),
         TileData("联网搜索", Icons.Default.Search, EtaColors.Amber, {
             context.sendBroadcast(Intent("com.ouac.app.ACTION_WEB_SEARCH_SHORTCUT"))
         }),
-        TileData("深度思考", Icons.Default.Psychology, EtaColors.Teal, {
+        TileData("深度思考", Icons.Default.Psychology, EtaColors.Pink, {
             context.sendBroadcast(Intent("com.ouac.app.ACTION_DEEP_THINK_SHORTCUT"))
+        }),
+        TileData("电池状态", Icons.Default.BatteryChargingFull, EtaColors.Green, {
+            context.sendBroadcast(Intent("com.ouac.app.ACTION_QUERY_BATTERY"))
         }),
         TileData("设置", Icons.Default.Settings, EtaColors.Slate, onSettings)
     )

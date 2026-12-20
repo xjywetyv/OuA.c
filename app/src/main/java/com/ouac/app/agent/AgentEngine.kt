@@ -5,7 +5,9 @@ import com.google.gson.JsonParser
 import com.ouac.app.ai.AIResponse
 import com.ouac.app.ai.ChatMessage
 import com.ouac.app.ai.ProviderManager
+import com.ouac.app.ai.ToolCall
 import com.ouac.app.ai.ToolDefinitions
+import com.ouac.app.ai.ToolFunction
 import com.ouac.app.device.DeviceAction
 import com.ouac.app.device.DeviceController
 import com.ouac.app.device.DeviceResult
@@ -50,6 +52,8 @@ class AgentEngine(
         //  1) 沙盒能力说明——告知 AI 执行边界（安全关键）
         //  2) 长期记忆（Eta 设计）
         if (history.none { it.role == "system" }) {
+            // 设备能力说明：明确告诉 AI「能真正操控这台手机」，并给出无原生 function-calling 时的文本协议
+            history.add(ChatMessage("system", deviceCapabilityPrompt()))
             if (store.sandboxEnabled) {
                 history.add(ChatMessage("system", deviceController.sandbox().capabilityPrompt()))
             }
@@ -88,7 +92,17 @@ class AgentEngine(
                 return msg
             }
 
-            val calls = response.toolCalls
+            // 原生 function-calling 优先；若无，则从文本里解析工具调用协议（兼容免费网关模型）
+            var calls = response.toolCalls
+            var displayText = response.text
+            if (calls.isNullOrEmpty()) {
+                val parsed = parseTextToolCalls(response.text.orEmpty())
+                if (parsed.first.isNotEmpty()) {
+                    calls = parsed.first
+                    displayText = parsed.second // 去掉工具标记后的说明文字
+                    emit(AgentStep.Phase.ROUND, "模型以文本协议发起了 ${calls.size} 个工具调用")
+                }
+            }
             if (calls.isNullOrEmpty()) {
                 val finalText = response.text?.ifBlank { "（无内容）" } ?: "（模型未返回内容）"
                 history.add(ChatMessage("assistant", finalText))
@@ -97,7 +111,7 @@ class AgentEngine(
             }
 
             // 记录 assistant 的工具调用意图
-            history.add(ChatMessage("assistant", response.text, toolCalls = calls))
+            history.add(ChatMessage("assistant", displayText, toolCalls = calls))
 
             for (call in calls) {
                 val args = parseArgs(call.function.arguments)
@@ -139,6 +153,49 @@ class AgentEngine(
         val msg = "已达到最大推理轮数（$maxRounds），任务中止。"
         emit(AgentStep.Phase.DONE, msg)
         return msg
+    }
+
+    /**
+     * 设备能力 system prompt：明确 AI 能真正操控手机，并规定无原生 function-calling 时的
+     * 文本工具协议——让免费网关模型也能真实执行工具，而不是只说不做。
+     */
+    private fun deviceCapabilityPrompt(): String {
+        val toolNames = ToolDefinitions.ALL.joinToString("、") { it.definition.name }
+        return "【OuA.c 设备能力】你现在连接到一台真实的 Android 手机，可以通过工具真实读取状态、操控界面和系统。" +
+            "当用户要求查看电量/网络/设备信息、打开应用或设置、点击/输入、播报、写剪贴板、设置闹钟日历、控制媒体等时，" +
+            "你必须调用对应工具去真实执行，绝不能假装完成或编造结果。执行后依据工具返回的结果如实回答。" +
+            "可用工具：$toolNames。" +
+            "若当前模型不支持原生 function calling，请改用下面的文本协议发起工具调用（每行一个，可连续多个）：" +
+            "「<<TOOL>>{\"name\":\"工具名\",\"arguments\":{...JSON参数...}}」" +
+            "例如查询电量：<<TOOL>>{\"name\":\"get_battery\",\"arguments\":{}}。" +
+            "一次只在你确实需要读取真实数据或改变设备状态时发起工具调用；普通聊天直接回答。"
+    }
+
+    /**
+     * 从文本中解析 <<TOOL>> 协议。返回 (工具调用列表, 移除标记后的文本)。
+     * 兼容部分模型把 JSON 包在 ```json ``` 或多余空白里的情况。
+     */
+    private fun parseTextToolCalls(text: String): Pair<List<ToolCall>, String> {
+        val calls = mutableListOf<ToolCall>()
+        val regex = Regex("<<TOOL>>\\s*(\\{[\\s\\S]*?\\})")
+        var clean = text
+        regex.findAll(text).forEach { m ->
+            try {
+                val obj = JsonParser.parseString(m.groupValues[1]).asJsonObject
+                val name = obj.get("name")?.asString ?: return@forEach
+                val args = obj.get("arguments")?.toString() ?: "{}"
+                // 只接受已定义的工具，防止模型幻觉出不存在的工具名
+                if (ToolDefinitions.ALL.none { it.definition.name == name }) return@forEach
+                calls.add(
+                    ToolCall(
+                        id = "text_${System.currentTimeMillis()}_${calls.size}",
+                        function = ToolFunction(name, args)
+                    )
+                )
+            } catch (_: Exception) { }
+        }
+        if (calls.isNotEmpty()) clean = text.replace(regex, "").trim()
+        return calls to clean
     }
 
     private fun parseArgs(json: String): Map<String, Any?> = try {

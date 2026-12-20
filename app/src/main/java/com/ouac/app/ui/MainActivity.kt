@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -112,6 +113,7 @@ class MainActivity : ComponentActivity() {
             val command = when (intent.action) {
                 "com.ouac.app.ACTION_WEB_SEARCH_SHORTCUT" -> "请联网搜索：帮我就用户接下来指定的主题联网搜索并总结要点"
                 "com.ouac.app.ACTION_DEEP_THINK_SHORTCUT" -> "请深度思考：对我接下来的问题进行深入、分步的分析"
+                "com.ouac.app.ACTION_QUERY_BATTERY" -> "请读取我手机的电池状态和网络状态"
                 else -> null
             } ?: return
             vm.send(command)
@@ -134,6 +136,7 @@ class MainActivity : ComponentActivity() {
         val filter = IntentFilter().apply {
             addAction("com.ouac.app.ACTION_WEB_SEARCH_SHORTCUT")
             addAction("com.ouac.app.ACTION_DEEP_THINK_SHORTCUT")
+            addAction("com.ouac.app.ACTION_QUERY_BATTERY")
         }
         androidx.core.content.ContextCompat.registerReceiver(
             this, shortcutReceiver, filter,
@@ -223,6 +226,10 @@ fun ChatScreen(vm: MainViewModel) {
                     context.startActivity(Intent(context, SandboxActivity::class.java))
                     scope.launch { drawerState.close() }
                 },
+                onTools = {
+                    context.startActivity(Intent(context, ToolsActivity::class.java))
+                    scope.launch { drawerState.close() }
+                },
                 onSettings = {
                     context.startActivity(Intent(context, SettingsActivity::class.java))
                     scope.launch { drawerState.close() }
@@ -284,13 +291,13 @@ fun ChatScreen(vm: MainViewModel) {
                             SuggestChip("深度思考", EtaColors.Blue) {
                                 if (!running) vm.send("请深度思考：对我接下来的问题进行深入、分步的分析")
                             }
-                            SuggestChip("全部技能", EtaColors.Green) {
-                                context.startActivity(Intent(context, SkillsActivity::class.java))
+                            SuggestChip("工具箱", EtaColors.Green) {
+                                context.startActivity(Intent(context, ToolsActivity::class.java))
                             }
                             SuggestChip("联网搜索", EtaColors.Amber) {
                                 if (!running) vm.send("请联网搜索：帮我就用户接下来指定的主题联网搜索并总结要点")
                             }
-                            SuggestChip("沙盒终端", EtaColors.Purple) {
+                            SuggestChip("沙盒", EtaColors.Purple) {
                                 context.startActivity(Intent(context, SandboxActivity::class.java))
                             }
                         }
@@ -359,6 +366,7 @@ fun ChatScreen(vm: MainViewModel) {
                                     onNewChat = { vm.clearChat() },
                                     onSkills = { context.startActivity(Intent(context, SkillsActivity::class.java)) },
                                     onSandbox = { context.startActivity(Intent(context, SandboxActivity::class.java)) },
+                                    onTools = { context.startActivity(Intent(context, ToolsActivity::class.java)) },
                                     onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java)) }
                                 )
                                 DeviceStatusWidget(
@@ -368,10 +376,10 @@ fun ChatScreen(vm: MainViewModel) {
                                 )
                                 WelcomeHint(
                                     suggestions = listOf(
-                                        "检查一下我的设备状态",
-                                        "列出所有可用技能",
-                                        "联网搜索今天的科技新闻",
-                                        "打开设置并调低亮度"
+                                        "读取我的电池和网络状态",
+                                        "查看设备信息并告诉我型号",
+                                        "把这段文本写入剪贴板：你好",
+                                        "语音播报：任务已完成"
                                     ),
                                     onPick = sendMessage
                                 )
@@ -490,6 +498,7 @@ private fun AppDrawer(
     onNewChat: () -> Unit,
     onSkills: () -> Unit,
     onSandbox: () -> Unit,
+    onTools: () -> Unit,
     onSettings: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -521,6 +530,7 @@ private fun AppDrawer(
 
             DrawerItem(Icons.Default.Bolt, "新对话", EtaColors.Blue, onNewChat)
             DrawerItem(Icons.Default.Extension, "技能中心", EtaColors.Green, onSkills)
+            DrawerItem(Icons.Default.Build, "工具箱", EtaColors.Teal, onTools)
             DrawerItem(Icons.Default.Terminal, "AI 沙盒", EtaColors.Purple, onSandbox)
             DrawerItem(Icons.Default.Settings, "设置", EtaColors.Slate, onSettings)
 

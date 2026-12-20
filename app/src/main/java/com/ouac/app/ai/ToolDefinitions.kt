@@ -286,6 +286,197 @@ object ToolDefinitions {
             ), RiskLevel.SAFE
         ),
 
+        // ---------- 真实设备工具：状态读取（低风险，AI 可自由调用） ----------
+        Tool(
+            ToolDefinition(
+                "get_battery",
+                "读取真实电池状态：电量百分比、充电状态、温度。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "get_network",
+                "读取真实网络状态：WiFi 开关、移动数据开关、本机 IP。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "get_device_info",
+                "读取设备信息：型号、品牌、Android 版本、ABI、序列号。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "get_foreground_app",
+                "读取当前前台正在运行的应用包名。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "get_date_time",
+                "读取设备当前的日期、时间、星期。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "get_screen_timeout",
+                "读取当前屏幕自动锁屏超时时间（毫秒）。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+
+        // ---------- 真实设备工具：界面/系统操作（中风险，会改变界面或状态） ----------
+        Tool(
+            ToolDefinition(
+                "click_text",
+                "按屏幕上的文字点击控件，比坐标点击更可靠。text 为目标控件的文字。",
+                schema(mapOf("text" to p("string", "要点击的控件文字")), listOf("text"))
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "open_notifications",
+                "展开系统通知栏。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "open_quick_settings",
+                "展开系统快捷设置面板。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "open_recents",
+                "打开最近任务（多任务切换）界面。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "lock_screen",
+                "锁屏（Android 9 及以上）。",
+                schema(emptyMap())
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "clipboard_write",
+                "把文本写入系统剪贴板。",
+                schema(mapOf("text" to p("string", "要写入的文本")), listOf("text"))
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "speak",
+                "用语音播报一段文字（TTS）。",
+                schema(mapOf("text" to p("string", "要播报的文字")), listOf("text"))
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "toast",
+                "在屏幕上弹出一条简短提示。",
+                schema(mapOf("text" to p("string", "提示内容")), listOf("text"))
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "open_url",
+                "用浏览器打开一个网址。",
+                schema(mapOf("url" to p("string", "网址，如 https://example.com")), listOf("url"))
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "dial",
+                "打开拨号盘并填入号码（不会自动拨出）。",
+                schema(mapOf("number" to p("string", "电话号码")), listOf("number"))
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "share_text",
+                "打开系统分享面板分享一段文本。",
+                schema(mapOf("text" to p("string", "要分享的文本")), listOf("text"))
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "open_settings",
+                "打开系统设置页面。section 可为 wifi/bluetooth/display/sound/battery/apps/accessibility 等。",
+                schema(mapOf("section" to p("string", "设置分类，可为空表示主设置页")), listOf("section"))
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "set_alarm",
+                "创建一个闹钟（打开系统闹钟应用预填）。",
+                schema(
+                    mapOf(
+                        "hour" to p("integer", "小时 0-23"),
+                        "minute" to p("integer", "分钟 0-59"),
+                        "label" to p("string", "标签，可为空")
+                    ), listOf("hour", "minute")
+                )
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "add_calendar_event",
+                "创建一个日历事件（打开日历应用预填）。",
+                schema(
+                    mapOf(
+                        "title" to p("string", "事件标题"),
+                        "start_ms" to p("integer", "开始时间的 Unix 毫秒戳，0 表示一小时后"),
+                        "duration_minutes" to p("integer", "持续分钟数，默认 60")
+                    ), listOf("title")
+                )
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "media_control",
+                "控制媒体播放：play/pause/next/prev。",
+                schema(mapOf("action" to p("string", "play / pause / next / prev")), listOf("action"))
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "vibrate",
+                "让设备震动指定时长。",
+                schema(mapOf("ms" to p("integer", "震动毫秒数，50-5000")), listOf("ms"))
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "set_screen_timeout",
+                "设置屏幕自动锁屏超时（毫秒），0 表示永不锁屏。",
+                schema(mapOf("ms" to p("integer", "毫秒，如 30000")), listOf("ms"))
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "set_mobile_data",
+                "开启或关闭移动数据。",
+                schema(mapOf("enabled" to p("boolean", "true/false")), listOf("enabled"))
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "force_stop_app",
+                "强制停止指定包名的应用（需要 Shizuku）。",
+                schema(mapOf("package" to p("string", "应用包名")), listOf("package"))
+            ), RiskLevel.MODERATE
+        ),
+
         // ---------- 高风险（必须二次确认） ----------
         Tool(
             ToolDefinition(
@@ -305,6 +496,13 @@ object ToolDefinitions {
             ToolDefinition(
                 "uninstall_app",
                 "卸载指定包名的应用（需要 Shizuku）。",
+                schema(mapOf("package" to p("string", "应用包名")), listOf("package"))
+            ), RiskLevel.DANGEROUS
+        ),
+        Tool(
+            ToolDefinition(
+                "clear_app_cache",
+                "清除指定应用的全部数据（pm clear，含登录态，需要 Shizuku）。此操作不可恢复。",
                 schema(mapOf("package" to p("string", "应用包名")), listOf("package"))
             ), RiskLevel.DANGEROUS
         ),

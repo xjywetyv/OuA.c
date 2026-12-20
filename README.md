@@ -104,6 +104,19 @@ AI 回复中的 Markdown 代码块（```` ```lang … ``` ````）会在聊天里
 
 实现上，这三个能力被封装为**公开可复用的聊天组件**（`ChatCodeComponents.kt`）：`RichMessageText` 可直接插进聊天消息列表，把任意含 ``` 的文本渲染成文本 + 代码块卡片；`CodeBlockCard` 可单独插入任意界面；`HtmlPreviewDialog` 为内置 WebView 预览弹窗。用户消息与 AI 回复均已接入，用户贴的代码同样能高亮与运行。不新增独立页面。
 
+## 工具箱与真实设备执行（v1.5）
+
+AI 能调用的**全部 62 个工具**现在都真实作用于手机，不再是占位。为便于发现与使用，这些能力被均匀分布到各处：
+
+- **工具箱**：抽屉、首页快捷栏、底部建议芯片、设置页、桌面小组件均有入口。工具箱按风险分组展示全部工具，可搜索，点开后按参数运行——与 AI 调用走同一条「风险评估 → 授权确认 → 设备执行」链路。
+- **状态读取**：`get_battery`（电量/充电/温度）、`get_network`（WiFi/数据/IP）、`get_device_info`（型号/品牌/系统/ABI）、`get_foreground_app`、`get_date_time`、`get_screen_timeout`。
+- **界面操控**：`click_text`（按文字点击，比坐标更稳）、`open_notifications`、`open_quick_settings`、`open_recents`、`lock_screen`、`click`、`swipe`、`input_text`。
+- **系统/生活工具**：`clipboard_write`、`speak`（语音播报）、`toast`、`open_url`、`dial`（打开拨号盘）、`share_text`、`open_settings`、`set_alarm`、`add_calendar_event`、`media_control`、`vibrate`、`set_brightness`、`set_volume`、`set_wifi`、`set_bluetooth`、`set_flashlight`、`set_dnd`、`set_mobile_data`、`set_screen_timeout`。
+- **应用管理**：`force_stop_app`、`install_apk`、`uninstall_app`、`clear_app_cache`（高风险，需二次确认）。
+- **文本工具协议**：即使所选免费模型不支持原生 function calling，也能在 system 提示里用 `<<TOOL>>{"name":...,"arguments":{...}}` 文本协议发起真实工具调用，Agent 会自动解析并执行；仅接受已注册工具名，防止幻觉。
+
+中/高风险操作执行前会弹出确认框（与 AI 调用共用同一授权管理器），可在本次会话内选择不再询问。所有环境读取类工具依赖 Shizuku 或无障碍服务，未授权时工具会返回明确原因而非静默失败。
+
 ## 隐私
 
 API Key、对话记录、记忆与配置均存储在本机，不上传至第三方服务器。对话内容仅发送给你所选的模型服务商。联网搜索会向公开搜索引擎发送查询关键词。

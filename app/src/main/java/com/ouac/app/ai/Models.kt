@@ -85,9 +85,13 @@ data class ProviderConfig(
     val isConfigured: Boolean
         get() = baseUrl.isNotBlank() && (keyless || apiKey.isNotBlank())
 
-    /** 候选模型（含当前选中项，去重保序），供选择列表使用 */
+    /** 候选模型（含当前选中项，去重保序），供选择列表使用。做 null 兜底，兼容旧数据反序列化。 */
     val candidates: List<String>
-        get() = (modelCandidates + model).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        get() = try {
+            ((modelCandidates ?: emptyList()) + (model ?: "")).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        } catch (_: Throwable) {
+            listOfNotNull(model).filter { it.isNotBlank() }
+        }
 }
 
 /** 服务商使用统计（用于额度追踪） */

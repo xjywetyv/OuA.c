@@ -369,11 +369,20 @@ private fun DistroTab(
     var status by remember {
         mutableStateOf(distro.status())
     }
+    var busy by remember { mutableStateOf(false) }
     var stage by remember { mutableStateOf("") }
     var percent by remember { mutableIntStateOf(0) }
     var mode by remember { mutableStateOf(sandbox.mode()) }
+    var lastError by remember { mutableStateOf("") }
 
-    LaunchedEffect(Unit) { status = distro.status() }
+    LaunchedEffect(Unit) {
+        status = distro.status()
+        // 从中断中恢复：若持久状态是下载中但环境未就绪，重置为未安装
+        if (status.state == com.ouac.app.agent.sandbox.DistroManager.State.DOWNLOADING ||
+            status.state == com.ouac.app.agent.sandbox.DistroManager.State.EXTRACTING) {
+            status = distro.resetStale()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -407,41 +416,52 @@ private fun DistroTab(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("状态：", fontSize = 12.sp, color = dim)
-                    val (label, color) = when (status.state) {
-                        com.ouac.app.agent.sandbox.DistroManager.State.READY -> "已就绪" to Color(0xFF4ADE80)
-                        com.ouac.app.agent.sandbox.DistroManager.State.FAILED -> "失败" to Color(0xFFF87171)
-                        com.ouac.app.agent.sandbox.DistroManager.State.DOWNLOADING,
-                        com.ouac.app.agent.sandbox.DistroManager.State.EXTRACTING -> "安装中" to Color(0xFFFBBF24)
-                        else -> "未安装" to dim
+                    val (label, color) = when {
+                        busy -> "安装中" to Color(0xFFFBBF24)
+                        else -> when (status.state) {
+                            com.ouac.app.agent.sandbox.DistroManager.State.READY -> "已就绪" to Color(0xFF4ADE80)
+                            com.ouac.app.agent.sandbox.DistroManager.State.FAILED -> "失败" to Color(0xFFF87171)
+                            com.ouac.app.agent.sandbox.DistroManager.State.DOWNLOADING,
+                            com.ouac.app.agent.sandbox.DistroManager.State.EXTRACTING -> "安装中" to Color(0xFFFBBF24)
+                            else -> "未安装" to dim
+                        }
                     }
                     Text(label, fontSize = 12.sp, color = color, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     if (status.arch.isNotBlank()) {
                         Text(" · ${status.arch}", fontSize = 11.sp, color = dim)
                     }
                 }
-                if (status.message.isNotBlank()) {
-                    Text(status.message, fontSize = 11.sp, color = dim)
-                }
-                if (status.state == com.ouac.app.agent.sandbox.DistroManager.State.DOWNLOADING ||
-                    status.state == com.ouac.app.agent.sandbox.DistroManager.State.EXTRACTING) {
-                    if (stage.isNotBlank()) {
-                        Text("$stage ${percent}%", fontSize = 11.sp, color = dim)
-                    }
+                // 安装中：实时显示阶段与百分比；完成后显示结果信息
+                if (busy) {
+                    Text("$stage ${percent}%", fontSize = 11.sp, color = Color(0xFFFBBF24))
                     LinearProgressIndicator(
-                        progress = { (if (percent > 0) percent else status.progress) / 100f },
+                        progress = { (percent.coerceIn(0, 100)) / 100f },
                         modifier = Modifier.fillMaxWidth()
                     )
+                } else if (status.message.isNotBlank()) {
+                    Text(status.message, fontSize = 11.sp, color = if (status.state == com.ouac.app.agent.sandbox.DistroManager.State.FAILED) Color(0xFFF87171) else dim)
+                }
+                if (lastError.isNotBlank()) {
+                    Text("⚠ $lastError", fontSize = 11.sp, color = Color(0xFFF87171))
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
+                            lastError = ""
+                            stage = "准备中"
+                            percent = 0
+                            busy = true
                             scope.launch {
-                                status = distro.install { s, p -> stage = s; percent = p }
+                                val result = distro.install { s, p -> stage = s; percent = p }
+                                status = result
+                                busy = false
+                                if (result.state != com.ouac.app.agent.sandbox.DistroManager.State.READY) {
+                                    lastError = result.message
+                                }
                             }
                         },
-                        enabled = status.state != com.ouac.app.agent.sandbox.DistroManager.State.DOWNLOADING &&
-                            status.state != com.ouac.app.agent.sandbox.DistroManager.State.EXTRACTING
+                        enabled = !busy
                     ) {
                         Text(if (status.state == com.ouac.app.agent.sandbox.DistroManager.State.READY) "重新安装" else "下载并安装")
                     }

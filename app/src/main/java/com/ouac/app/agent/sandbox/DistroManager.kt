@@ -275,6 +275,13 @@ class DistroManager private constructor(private val context: Context, private va
         }
     }
 
+    /** 把中断残留的「下载中/解压中」状态重置为未安装，避免按钮永久禁用 */
+    fun resetStale(): Status {
+        val result = Status(State.NOT_INSTALLED, "已重置中断的安装，可重新下载", 0, arch = arch.label)
+        saveStatus(result)
+        return result
+    }
+
     /** 是否已就绪 */
     fun isReady(): Boolean = status().state == State.READY && runtimeDeployed() && rootfsInstalled()
 

@@ -2,7 +2,10 @@ package com.ouac.app.util
 
 import android.content.Context
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
+import com.ouac.app.ai.ApiProtocol
+import com.ouac.app.ai.CustomHeader
 import com.ouac.app.ai.ProviderConfig
 import com.ouac.app.ai.ProviderUsage
 
@@ -17,9 +20,63 @@ class SettingsStore(context: Context) {
         get() {
             val json = prefs.getString("providers", null) ?: return mutableListOf()
             return try {
-                gson.fromJson<MutableList<ProviderConfig>>(
-                    json, object : TypeToken<MutableList<ProviderConfig>>() {}.type
-                ) ?: mutableListOf()
+                // Gson 用 Unsafe 绕过 Kotlin 构造函数，旧数据缺失的字段会被注入 null，
+                // 导致 ProviderConfig.candidates（modelCandidates + model）等计算属性空指针闪退。
+                // 这里改为手动从 JSON 逐字段构造，所有字段都有非空兜底，彻底避免注入 null。
+                val array = JsonParser.parseString(json).asJsonArray
+                val result = mutableListOf<ProviderConfig>()
+                for (i in 0 until array.size()) {
+                    val el = array.get(i)
+                    if (!el.isJsonObject) continue
+                    val o = el.asJsonObject
+                    fun str(key: String, def: String = ""): String =
+                        if (o.has(key) && !o.get(key).isJsonNull) o.get(key).asString else def
+                    fun bool(key: String, def: Boolean = false): Boolean =
+                        if (o.has(key) && !o.get(key).isJsonNull) o.get(key).asBoolean else def
+
+                    // 协议：兼容旧值/非法值，回退 OPENAI_CHAT
+                    val protocol = try {
+                        ApiProtocol.valueOf(str("protocol", "OPENAI_CHAT"))
+                    } catch (_: Exception) {
+                        ApiProtocol.OPENAI_CHAT
+                    }
+                    // 自定义请求头
+                    val headers = mutableListOf<CustomHeader>()
+                    if (o.has("customHeaders") && o.get("customHeaders").isJsonArray) {
+                        o.getAsJsonArray("customHeaders").forEach { h ->
+                            if (h.isJsonObject) {
+                                val ho = h.asJsonObject
+                                headers += CustomHeader(
+                                    name = ho.get("name")?.asString ?: "",
+                                    value = ho.get("value")?.asString ?: ""
+                                )
+                            }
+                        }
+                    }
+                    // 候选模型
+                    val candidates = mutableListOf<String>()
+                    if (o.has("modelCandidates") && o.get("modelCandidates").isJsonArray) {
+                        o.getAsJsonArray("modelCandidates").forEach { c ->
+                            if (!c.isJsonNull) candidates += c.asString
+                        }
+                    }
+                    result += ProviderConfig(
+                        id = str("id", "legacy_$i"),
+                        displayName = str("displayName", "旧服务商 $i"),
+                        baseUrl = str("baseUrl"),
+                        apiKey = str("apiKey"),
+                        model = str("model"),
+                        note = str("note"),
+                        isFree = bool("isFree"),
+                        keyless = bool("keyless"),
+                        isCustom = bool("isCustom", true),
+                        protocol = protocol,
+                        customHeaders = headers,
+                        systemPrompt = str("systemPrompt"),
+                        modelCandidates = candidates
+                    )
+                }
+                result
             } catch (_: Exception) {
                 mutableListOf()
             }

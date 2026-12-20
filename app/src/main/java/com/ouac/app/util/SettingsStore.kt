@@ -52,12 +52,12 @@ class SettingsStore(context: Context) {
         set(value) = prefs.edit().putInt("max_rounds", value).apply()
 
     var themeMode: String
-        get() = prefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM"
+        get() = prefs.getString("theme_mode", "LIGHT") ?: "LIGHT"
         set(value) = prefs.edit().putString("theme_mode", value).apply()
 
-    /** 强调色种子（移植自 Eta），值取 AccentSeed.name */
+    /** 强调色种子（移植自 Eta），值取 AccentSeed.name。默认蓝，贴近 Eta 经典外观 */
     var accentSeed: String
-        get() = prefs.getString("accent_seed", "SYSTEM") ?: "SYSTEM"
+        get() = prefs.getString("accent_seed", "BLUE") ?: "BLUE"
         set(value) = prefs.edit().putString("accent_seed", value).apply()
 
     /** 配色风格（移植自 Eta），值取 PaletteStyle.name */

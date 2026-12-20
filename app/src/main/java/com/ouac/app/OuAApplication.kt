@@ -2,6 +2,8 @@ package com.ouac.app
 
 import android.app.Application
 import com.ouac.app.agent.AgentEngine
+import com.ouac.app.agent.skill.SkillStore
+import com.ouac.app.agent.skill.SkillsCatalog
 import com.ouac.app.ai.ProviderManager
 import com.ouac.app.device.DeviceController
 import com.ouac.app.security.ApprovalManager
@@ -19,12 +21,16 @@ class OuAApplication : Application() {
         private set
     lateinit var agentEngine: AgentEngine
         private set
+    lateinit var skillStore: SkillStore
+        private set
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         store = SettingsStore.get(this)
         providerManager = ProviderManager(store).also { it.ensureDefaults() }
+        skillStore = SkillStore.get(this)
+        SkillsCatalog.reloadInstalled(skillStore)
         deviceController = DeviceController(this)
         approvalManager = ApprovalManager(store)
         agentEngine = AgentEngine(providerManager, deviceController, approvalManager, store)

@@ -2,8 +2,8 @@ package com.ouac.app.agent.skill
 
 /**
  * 本地技能库（移植自 Eta 的 agent/skill 设计思想）。
- * 技能是预置的专家 instruction，AI 可通过 list_skills 发现，用户可在对话中按名称调用。
- * 这里用内置模板实现，避免依赖外部 GitHub 技能仓库（那属于 Eta 的高级能力）。
+ * 技能是预置或用户安装的专家 instruction，AI 可通过 list_skills 发现，用户可在对话中按名称调用。
+ * 内置技能 + 用户安装的技能（SkillStore，支持 GitHub raw / ZIP / Markdown 导入）。
  */
 object SkillsCatalog {
 
@@ -11,10 +11,13 @@ object SkillsCatalog {
         val id: String,
         val name: String,
         val description: String,
-        val instruction: String
+        val instruction: String,
+        val source: String = "builtin",
+        val isInstalled: Boolean = false,
+        val enabled: Boolean = true
     )
 
-    val skills: List<Skill> = listOf(
+    private val builtin = listOf(
         Skill(
             "daily_brief",
             "每日简报",
@@ -52,6 +55,18 @@ object SkillsCatalog {
             "请把用户希望记住的关键信息，用 memory_write 工具写入长期记忆。"
         )
     )
+
+    /** 当前已安装（且启用）的技能，由 SkillStore 在初始化/变更后刷新 */
+    @Volatile
+    private var installed: List<Skill> = emptyList()
+
+    fun reloadInstalled(store: SkillStore) {
+        installed = store.installedSkills.filter { it.enabled }
+    }
+
+    /** 全部技能：内置 + 已安装 */
+    val skills: List<Skill>
+        get() = builtin + installed
 
     fun listMarkdown(): String = buildString {
         append("可用技能：\n")

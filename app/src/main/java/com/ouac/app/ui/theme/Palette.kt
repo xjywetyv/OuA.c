@@ -120,34 +120,35 @@ fun colorSchemeFromSeed(
             outlineVariant = Color(0xFF3A3A42),
         )
     } else {
-        val primary = tone(0.50f)
-        val secondary = tone(0.54f, 0.5f)
-        val tertiary = tone(0.52f, 0.85f, tertHue)
+        val primary = tone(0.52f)
+        val secondary = tone(0.56f, 0.5f)
+        val tertiary = tone(0.54f, 0.85f, tertHue)
         lightColorScheme(
             primary = primary,
             onPrimary = onColor(primary),
-            primaryContainer = tone(0.88f),
-            onPrimaryContainer = tone(0.18f),
+            primaryContainer = tone(0.90f),
+            onPrimaryContainer = tone(0.20f),
             secondary = secondary,
             onSecondary = onColor(secondary),
-            secondaryContainer = tone(0.90f, 0.5f),
-            onSecondaryContainer = tone(0.20f, 0.5f),
+            secondaryContainer = tone(0.92f, 0.5f),
+            onSecondaryContainer = tone(0.22f, 0.5f),
             tertiary = tertiary,
             onTertiary = onColor(tertiary),
-            tertiaryContainer = tone(0.90f, 0.85f, tertHue),
-            onTertiaryContainer = tone(0.20f, 0.85f, tertHue),
-            background = Color(0xFFF7F6FB),
-            onBackground = Color(0xFF1B1930),
+            tertiaryContainer = tone(0.92f, 0.85f, tertHue),
+            onTertiaryContainer = tone(0.22f, 0.85f, tertHue),
+            // Eta 风格：浅灰画布 + 纯白卡片 + 克制的灰色文字
+            background = Color(0xFFF5F6F8),
+            onBackground = Color(0xFF1A1C1E),
             surface = Color(0xFFFFFFFF),
-            onSurface = Color(0xFF1B1930),
-            surfaceVariant = Color(0xFFEFEDF6),
-            onSurfaceVariant = Color(0xFF5F5A72),
-            error = Color(0xFFC62828),
+            onSurface = Color(0xFF1A1C1E),
+            surfaceVariant = Color(0xFFF0F1F3),
+            onSurfaceVariant = Color(0xFF8A8D93),
+            error = Color(0xFFE5484D),
             onError = Color(0xFFFFFFFF),
-            errorContainer = Color(0xFFFFDAD6),
-            onErrorContainer = Color(0xFF410E0B),
-            outline = Color(0xFF8A8598),
-            outlineVariant = Color(0xFFD6D2E0),
+            errorContainer = Color(0xFFFFE4E4),
+            onErrorContainer = Color(0xFF8B1A1A),
+            outline = Color(0xFFC7C9CD),
+            outlineVariant = Color(0xFFE7E8EB),
         )
     }
 }
@@ -158,4 +159,22 @@ object StatusColors {
     val Warning = Color(0xFFF9AB00)
     val Error = Color(0xFFEA4335)
     val Idle = Color(0xFF9AA0A6)
+}
+
+/**
+ * Eta 风格彩色图标色板：设置页每项使用不同颜色的小圆角图标，
+ * 对应截图中「模型提供商=蓝色 / 记忆=橙色 / Skills=绿色 / 定时任务=蓝色」等。
+ */
+object EtaColors {
+    val Blue = Color(0xFF3B82F6)
+    val Indigo = Color(0xFF6366F1)
+    val Cyan = Color(0xFF06B6D4)
+    val Teal = Color(0xFF14B8A6)
+    val Green = Color(0xFF22A06B)
+    val Amber = Color(0xFFF5A524)
+    val Orange = Color(0xFFF97316)
+    val Pink = Color(0xFFEC4899)
+    val Purple = Color(0xFF8B5CF6)
+    val Red = Color(0xFFE5484D)
+    val Slate = Color(0xFF64748B)
 }

@@ -130,8 +130,19 @@ object ToolDefinitions {
         Tool(
             ToolDefinition(
                 "list_skills",
-                "列出可用的本地技能（Skills），技能是预置的专家指令模板。",
+                "列出可用的本地技能（Skills），技能是预置或用户安装的专家指令模板。",
                 schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "use_skill",
+                "按名称加载一个技能的详细执行指令。当用户想使用某个技能时，先调用 list_skills 找到名称，再用本工具加载指令。",
+                schema(
+                    mapOf(
+                        "name" to p("string", "技能名称或 id，例如'联网调研'")
+                    ), listOf("name")
+                )
             ), RiskLevel.SAFE
         ),
         Tool(

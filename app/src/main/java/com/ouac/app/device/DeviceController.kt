@@ -73,6 +73,11 @@ class DeviceController(private val context: Context) {
             "memory_read" -> DeviceResult.ok(memory.exportMarkdown())
             "memory_write" -> DeviceResult.ok(memory.add(str("fact")))
             "list_skills" -> DeviceResult.ok(SkillsCatalog.listMarkdown())
+            "use_skill" -> {
+                val skill = SkillsCatalog.find(str("name"))
+                if (skill == null) DeviceResult.fail("未找到技能：${str("name")}。可用技能见 list_skills。")
+                else DeviceResult.ok("技能「${skill.name}」的执行指令（请据此完成任务）：\n${skill.instruction}")
+            }
             "schedule_task" -> {
                 val t = schedule.add(str("name").ifBlank { "定时任务" }, str("prompt"), int("delay_minutes", 60))
                 DeviceResult.ok("已创建定时任务「${t.name}」，将在 ${int("delay_minutes", 60)} 分钟后执行")

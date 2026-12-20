@@ -147,6 +147,29 @@ object ToolDefinitions {
         ),
         Tool(
             ToolDefinition(
+                "distro_status",
+                "查询真实 Linux 发行版沙盒状态：是否已安装 Alpine Linux、架构、就绪情况。",
+                schema(emptyMap())
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
+                "distro_install",
+                "下载并安装 Alpine Linux 发行版到沙盒（约 4MB，需联网与 Shizuku）。安装后可获得真实 Linux 用户态与 apk 包管理。",
+                schema(emptyMap())
+            ), RiskLevel.MODERATE
+        ),
+        Tool(
+            ToolDefinition(
+                "distro_mode",
+                "切换沙盒执行模式。auto=发行版就绪时自动用真实 Linux；lite=轻量沙盒；distro=强制真实 Linux。",
+                schema(
+                    mapOf("mode" to p("string", "auto / lite / distro")), listOf("mode")
+                )
+            ), RiskLevel.SAFE
+        ),
+        Tool(
+            ToolDefinition(
                 "schedule_task",
                 "创建一个定时任务，在指定时间自动执行一条指令。",
                 schema(

@@ -33,10 +33,14 @@ import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -72,6 +76,11 @@ class SandboxActivity : ComponentActivity() {
         app.deviceController.sandbox()
     }
 
+    private val distro by lazy {
+        val app = application as OuAApplication
+        app.deviceController.distro()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val vm = ViewModelProvider(this)[MainViewModel::class.java]
@@ -83,6 +92,7 @@ class SandboxActivity : ComponentActivity() {
             OuACTheme(tm, asd, ps, pb) {
                 SandboxScreen(
                     sandbox = sandbox,
+                    distro = distro,
                     onBack = { finish() }
                 )
             }
@@ -91,7 +101,11 @@ class SandboxActivity : ComponentActivity() {
 }
 
 @Composable
-private fun SandboxScreen(sandbox: SandboxEngine, onBack: () -> Unit) {
+private fun SandboxScreen(
+    sandbox: SandboxEngine,
+    distro: com.ouac.app.agent.sandbox.DistroManager,
+    onBack: () -> Unit
+) {
     var tab by remember { mutableIntStateOf(0) }
     val green = Color(0xFF4ADE80)
     val dim = Color(0xFF9CA3AF)
@@ -115,15 +129,19 @@ private fun SandboxScreen(sandbox: SandboxEngine, onBack: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("AI 沙盒", fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                val envLabel = when (sandbox.activeMode()) {
+                    "distro" -> "真实 Linux · Alpine（proot）"
+                    else -> "轻量隔离环境"
+                }
                 Text(
-                    "隔离环境 · ${sandbox.root.absolutePath}",
+                    "$envLabel · ${sandbox.root.absolutePath}",
                     fontSize = 10.sp, color = dim, maxLines = 1
                 )
             }
         }
 
         TabRow(selectedTabIndex = tab) {
-            listOf("终端", "文件", "审计").forEachIndexed { index, title ->
+            listOf("终端", "文件", "审计", "发行版").forEachIndexed { index, title ->
                 Tab(
                     selected = tab == index,
                     onClick = { tab = index },
@@ -136,6 +154,7 @@ private fun SandboxScreen(sandbox: SandboxEngine, onBack: () -> Unit) {
             0 -> TerminalTab(sandbox, green, dim)
             1 -> FileTab(sandbox, dim)
             2 -> AuditTab(sandbox, dim)
+            3 -> DistroTab(sandbox, distro, dim)
         }
     }
 }
@@ -147,8 +166,13 @@ private fun TerminalTab(sandbox: SandboxEngine, green: Color, dim: Color) {
     val listState = rememberLazyListState()
 
     if (lines.isEmpty()) {
-        lines += TermLine("OuA.c Sandbox v1.0 — 隔离 shell 环境", green)
+        val env = when (sandbox.activeMode()) {
+            "distro" -> "真实 Linux（Alpine / proot）"
+            else -> "轻量隔离 shell"
+        }
+        lines += TermLine("OuA.c Sandbox v1.2 — $env", green)
         lines += TermLine("输入 help 查看可用命令。危险命令与越界路径会被自动拦截。", dim)
+        lines += TermLine("到「发行版」标签安装 Alpine 可获得完整 Linux 用户态与 apk 包管理。", dim)
         lines += TermLine("", dim)
     }
 
@@ -329,6 +353,156 @@ private fun AuditTab(sandbox: SandboxEngine, dim: Color) {
                             .padding(10.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+/** 真实 Linux 发行版管理标签 */
+@Composable
+private fun DistroTab(
+    sandbox: SandboxEngine,
+    distro: com.ouac.app.agent.sandbox.DistroManager,
+    dim: Color
+) {
+    val scope = rememberCoroutineScope()
+    var status by remember {
+        mutableStateOf(distro.status())
+    }
+    var stage by remember { mutableStateOf("") }
+    var percent by remember { mutableIntStateOf(0) }
+    var mode by remember { mutableStateOf(sandbox.mode()) }
+
+    LaunchedEffect(Unit) { status = distro.status() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 发行版卡片
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.Terminal,
+                        null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Alpine Linux 3.20", fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text("minirootfs · musl + busybox · 约 4MB", fontSize = 11.sp, color = dim)
+                    }
+                }
+                Text(
+                    "真正的 Linux 用户态：通过 proot 挂载 rootfs，可运行真实的 /bin/sh、apk 包管理、coreutils 等。",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("状态：", fontSize = 12.sp, color = dim)
+                    val (label, color) = when (status.state) {
+                        com.ouac.app.agent.sandbox.DistroManager.State.READY -> "已就绪" to Color(0xFF4ADE80)
+                        com.ouac.app.agent.sandbox.DistroManager.State.FAILED -> "失败" to Color(0xFFF87171)
+                        com.ouac.app.agent.sandbox.DistroManager.State.DOWNLOADING,
+                        com.ouac.app.agent.sandbox.DistroManager.State.EXTRACTING -> "安装中" to Color(0xFFFBBF24)
+                        else -> "未安装" to dim
+                    }
+                    Text(label, fontSize = 12.sp, color = color, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    if (status.arch.isNotBlank()) {
+                        Text(" · ${status.arch}", fontSize = 11.sp, color = dim)
+                    }
+                }
+                if (status.message.isNotBlank()) {
+                    Text(status.message, fontSize = 11.sp, color = dim)
+                }
+                if (status.state == com.ouac.app.agent.sandbox.DistroManager.State.DOWNLOADING ||
+                    status.state == com.ouac.app.agent.sandbox.DistroManager.State.EXTRACTING) {
+                    if (stage.isNotBlank()) {
+                        Text("$stage ${percent}%", fontSize = 11.sp, color = dim)
+                    }
+                    LinearProgressIndicator(
+                        progress = { (if (percent > 0) percent else status.progress) / 100f },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                status = distro.install { s, p -> stage = s; percent = p }
+                            }
+                        },
+                        enabled = status.state != com.ouac.app.agent.sandbox.DistroManager.State.DOWNLOADING &&
+                            status.state != com.ouac.app.agent.sandbox.DistroManager.State.EXTRACTING
+                    ) {
+                        Text(if (status.state == com.ouac.app.agent.sandbox.DistroManager.State.READY) "重新安装" else "下载并安装")
+                    }
+                    if (status.state == com.ouac.app.agent.sandbox.DistroManager.State.READY) {
+                        OutlinedButton(onClick = {
+                            distro.uninstall()
+                            status = distro.status()
+                        }) { Text("卸载") }
+                    }
+                }
+            }
+        }
+
+        // 执行模式卡片
+        Card(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("执行模式", fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text(
+                    "auto=发行版就绪时自动用真实 Linux；lite=轻量沙盒；distro=强制真实 Linux。",
+                    fontSize = 11.sp, color = dim
+                )
+                listOf(
+                    "auto" to "自动（推荐）",
+                    "lite" to "轻量沙盒",
+                    "distro" to "真实 Linux"
+                ).forEach { (value, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                sandbox.setMode(value)
+                                mode = value
+                            }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.RadioButton(
+                            selected = mode == value,
+                            onClick = { sandbox.setMode(value); mode = value }
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(label, fontSize = 13.sp)
+                    }
+                }
+                Text(
+                    "当前实际环境：${when (sandbox.activeMode()) { "distro" -> "真实 Linux（Alpine）"; else -> "轻量沙盒" }}",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        // 说明卡片
+        Card(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("关于真实 Linux 沙盒", fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text(
+                    "• proot 运行时移植自 Termux（GPLv2），Alpine rootfs 来自 alpinelinux.org。\n" +
+                    "• 首次安装需联网下载约 4MB 的 rootfs，并需要 Shizuku 授权以执行 proot。\n" +
+                    "• 这是用户态隔离，不是内核级容器；危险命令仍会被拦截，系统级操作走专用工具并二次确认。",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

@@ -18,7 +18,8 @@ OuA.c 是一款运行在设备本地的 AI 智能助手。它把自然语言指�
 | **技能安装** | 技能中心支持从 GitHub raw 链接 / 本地 ZIP / 粘贴 SKILL.md 安装、启停与卸载技能，AI 通过 `list_skills` / `use_skill` 调用 |
 | **启动引导** | 首次启动多页引导，逐项授权无障碍 / Shizuku / 通知 / 悬浮窗等，授权完成即可使用 |
 | **免 Root 高权限** | 所有需要 Root 的能力统一走 Shizuku（ADB/Root 二选一激活），App 本身不需要 Root |
-| **AI 执行沙盒** | 类 Termux 的隔离环境：虚拟文件系统、受限 shell、危险命令拦截、路径越界防护、全量审计日志 |
+| **AI 执行沙盒** | 双模式：轻量沙盒（虚拟文件系统、受限 shell、危险命令拦截、路径越界防护、全量审计日志）+ **真实 Linux 发行版沙盒** |
+| **真实 Linux 沙盒** | 下载 Alpine Linux minirootfs（约 4MB），内置 Termux proot 运行时（GPLv2），在真实 Linux 用户态运行 `/bin/sh`、`apk`、coreutils；支持自动/轻量/真实三种模式切换 |
 | **安全** | 三级风险分级 + 危险操作二次确认（C++ 本地风险引擎 `libouac-risk.so`） |
 | **外观** | Eta 风格界面：浅灰画布 + 白色圆角卡片 + 彩色图标 + 汉堡抽屉 + 药丸输入框；8 强调色 + 5 配色风格 + 纯黑 AMOLED + Material 3 动态主题 |
 
@@ -44,8 +45,9 @@ OuA.c 是一款运行在设备本地的 AI 智能助手。它把自然语言指�
 2. **启动引导页**：按提示逐项授权（无障碍为必需；Shizuku 用于替代 Root，需先安装 [Shizuku](https://github.com/RikkaApps/Shizuku) 并经 ADB/Root 激活；其它为可选增强）
 3. 授权完成后进入主界面，用自然语言下达指令
 4. 默认已启用 OpenCode Zen 免密网关；如需接自己的 API，到「设置 → 模型服务商」添加
-5. 点击主界面顶部的终端图标进入「AI 沙盒」，可交互执行命令、浏览虚拟文件系统、查看审计日志
-6. 从侧边抽屉或「设置 → 技能中心」进入技能中心，安装 Skills 后即可在对话中使用
+5. 点击主界面顶部的终端图标进入「AI 沙盒」：可交互执行命令、浏览虚拟文件系统、查看审计日志
+6. 在「AI 沙盒 → 发行版」标签下载安装 **Alpine Linux**（约 4MB，需联网 + Shizuku 授权），安装后终端即运行在真实 Linux 用户态，可用 `apk add` 装包；执行模式可选自动/轻量/真实
+7. 从侧边抽屉或「设置 → 技能中心」进入技能中心，安装 Skills 后即可在对话中使用
 
 ## 模型拉取与选择
 
@@ -70,7 +72,18 @@ OuA.c 是一款运行在设备本地的 AI 智能助手。它把自然语言指�
 
 ## AI 沙盒说明
 
-沙盒把 AI 的 shell 操作限制在应用私有目录内：工作目录锁定、环境变量最小化、危险命令（如 `rm -rf /`、`reboot`、格式化）与系统敏感路径（`/data`、`/system` 等）自动拦截，所有命令写入审计日志。它提供类 Termux 的「隔离目录 + 文件系统 + 命令执行 + 历史」体验，但不是完整的 Linux 用户态（无 proot/apt 包管理）；需要系统级能力的操作仍走 Shizuku 专用工具并向你二次确认。可在「设置 → AI 执行沙盒」中开启/关闭（默认开启）。
+沙盒提供两种执行模式，危险命令（如 `rm -rf /`、`reboot`、格式化）与系统敏感路径在两种模式下都会被拦截，所有命令写入审计日志；需要系统级能力的操作仍走 Shizuku 专用工具并向你二次确认。
+
+**1. 轻量沙盒（lite）**
+把 AI 的 shell 操作限制在应用私有目录内：工作目录锁定、环境变量最小化、路径越界防护。提供「隔离目录 + 虚拟文件系统 + 命令执行 + 历史」体验，使用 Android 自带 `sh`，不依赖下载。
+
+**2. 真实 Linux 发行版沙盒（distro）**
+「AI 沙盒 → 发行版」标签可下载安装 [Alpine Linux](https://alpinelinux.org/) minirootfs（约 4MB，按设备 ABI 自动选择 aarch64/armv7/x86_64 源）。运行时由内置的 **proot**（移植自 [Termux](https://github.com/termux/termux-packages)，GPLv2）挂载 rootfs，在真实的 Linux 用户态里执行 `/bin/sh`、`busybox`、`apk add` 等命令——这是与「仅路径隔离」的本质区别。
+
+- **三种模式**：`auto`（发行版就绪时自动用真实 Linux，否则回退轻量，默认）、`lite`（强制轻量）、`distro`（强制真实 Linux）。终端与设置页均显示当前实际环境。
+- **首次安装**：需联网下载 rootfs 并解压到应用私有目录，同时需要 Shizuku 授权以启动 proot。debug 包默认 debuggable，adb shell 可访问私有二进制；release 包需 root 模式 Shizuku。
+- **边界**：proot 是**用户态**的 chroot 模拟，不是内核级容器；仅绑定 `/dev`、`/proc`、`/sys`、`/sdcard`，危险命令仍被拦截。它不是安全沙箱，请勿用于隔离不可信代码。
+- **来源**：proot 与 loader 来自 Termux（GPLv2，见 NOTICE），Alpine rootfs 来自 alpinelinux.org 官方 CDN。
 
 ## 隐私
 
@@ -84,6 +97,8 @@ API Key、对话记录、记忆与配置均存储在本机，不上传至第三�
 
 - [Eta](https://github.com/Mangi-11/Eta) — GPL-3.0，设计灵感来源
 - [Shizuku](https://github.com/RikkaApps/Shizuku) — Apache-2.0
+- [Termux / proot](https://github.com/termux/termux-packages) — GPLv2，真实 Linux 沙盒运行时
+- [Alpine Linux](https://alpinelinux.org/) — 发行版 rootfs（运行时从官方 CDN 下载）
 - OkHttp / Gson / Jsoup / Jetpack Compose / Kotlin
 
 详见 [NOTICE](NOTICE)。

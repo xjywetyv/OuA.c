@@ -9,6 +9,7 @@ import android.os.Environment
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import com.ouac.app.agent.memory.MemoryStore
+import com.ouac.app.agent.sandbox.DistroManager
 import com.ouac.app.agent.sandbox.SandboxEngine
 import com.ouac.app.agent.scheduler.ScheduledTaskStore
 import com.ouac.app.agent.skill.SkillsCatalog
@@ -29,8 +30,10 @@ class DeviceController(private val context: Context) {
     private val memory by lazy { MemoryStore.get(context) }
     private val schedule by lazy { ScheduledTaskStore.get(context) }
     private val sandbox by lazy { SandboxEngine.get(context, this) }
+    private val distro by lazy { DistroManager.get(context, this) }
 
     fun sandbox(): SandboxEngine = sandbox
+    fun distro(): DistroManager = distro
 
     fun isAccessibilityReady(): Boolean = a11y != null
     fun isShizukuReady(): Boolean = shizuku.isAvailable()
@@ -41,6 +44,10 @@ class DeviceController(private val context: Context) {
     /** 供 AI 沙盒引擎调用：在隔离环境中执行命令 */
     fun executeInSandbox(command: String, sandboxRoot: String): DeviceResult =
         shizuku.executeInSandbox(command, sandboxRoot)
+
+    /** 供真实 Linux 发行版沙盒调用：以自定义 argv/env/cwd 启动新进程（proot） */
+    fun executeProcess(argv: Array<String>, env: Array<String>?, cwd: String?): DeviceResult =
+        shizuku.executeProcess(argv, env, cwd)
 
     /** Shizuku 授权状态细分 */
     fun shizukuStatus(): ShizukuController.Status = shizuku.status()
@@ -116,6 +123,34 @@ class DeviceController(private val context: Context) {
                 val logs = sandbox.auditLog(50)
                 val text = if (logs.isEmpty()) "暂无审计记录" else logs.joinToString("\n")
                 DeviceResult.ok(text)
+            }
+            // ===== 真实 Linux 发行版沙盒 =====
+            "distro_status" -> {
+                val s = distro.status()
+                DeviceResult.ok(
+                    "发行版：${s.distroName}（${s.arch}）\n" +
+                    "状态：${s.state}\n${s.message}\n" +
+                    "提示：命令通过 shell 工具执行时，若发行版就绪会自动在真实 Linux 用户态中运行。"
+                )
+            }
+            "distro_install" -> {
+                val s = distro.install { _, _ -> }
+                if (s.state == DistroManager.State.READY) {
+                    DeviceResult.ok("已安装并就绪：${s.message}")
+                } else {
+                    DeviceResult.fail("安装未完成：${s.message}")
+                }
+            }
+            "distro_uninstall" -> {
+                val s = distro.uninstall()
+                DeviceResult.ok(s.message)
+            }
+            "distro_mode" -> {
+                val mode = str("mode").ifBlank { "auto" }
+                if (mode in setOf("auto", "lite", "distro")) {
+                    sandbox.setMode(mode)
+                    DeviceResult.ok("沙盒执行模式已设为：$mode（auto=发行版就绪时自动用真实 Linux，lite=轻量沙盒，distro=强制真实 Linux）")
+                } else DeviceResult.fail("未知模式：$mode，可选 auto/lite/distro")
             }
             "install_apk" -> shizuku.installApk(str("path"))
             "uninstall_app" -> shizuku.uninstallApp(str("package"))

@@ -103,6 +103,38 @@ class ShizukuController {
     fun executeInSandbox(command: String, sandboxRoot: String): DeviceResult =
         executeWithEnv(command, sandboxRoot, isolated = true)
 
+    /**
+     * 通用新进程执行：直接把 argv/env/cwd 交给 Shizuku 的 newProcess。
+     * 供真实 Linux 发行版沙盒使用——需要启动 proot 二进制并注入自定义环境。
+     * @param argv 完整参数数组，argv[0] 为可执行文件绝对路径
+     * @param env 环境变量数组（KEY=VALUE）；null 表示继承
+     * @param cwd 工作目录；null 表示默认
+     */
+    fun executeProcess(argv: Array<String>, env: Array<String>?, cwd: String?): DeviceResult {
+        if (!isAvailable()) {
+            return DeviceResult.fail("Shizuku 未授权。真实 Linux 发行版沙盒需要 Shizuku 执行 proot。")
+        }
+        return try {
+            val binder = Shizuku.getBinder()
+                ?: return DeviceResult.fail("Shizuku 服务未连接")
+            val service = IShizukuService.Stub.asInterface(binder)
+            val process = service.newProcess(argv, env, cwd)
+                ?: return DeviceResult.fail("无法创建远程进程（proot 启动失败）")
+            val output = readAll(process.inputStream)
+            val error = readAll(process.errorStream)
+            val code = try { process.waitFor() } catch (_: Throwable) { -1 }
+            try { process.destroy() } catch (_: Throwable) { }
+            if (code == 0) {
+                DeviceResult.ok(output.ifBlank { "命令执行成功（无输出）" })
+            } else {
+                val detail = error.ifBlank { output }.take(600)
+                DeviceResult.fail("退出码 $code：$detail")
+            }
+        } catch (e: Throwable) {
+            DeviceResult.fail("proot 执行失败：${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
     fun installApk(path: String) = execute("pm install -r '$path'")
 
     fun uninstallApp(packageName: String) = execute("pm uninstall '$packageName'")

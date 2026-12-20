@@ -1,24 +1,20 @@
 package com.ouac.app.agent.sandbox
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.ouac.app.device.DeviceController
 import com.ouac.app.device.DeviceResult
 import java.io.File
 
 /**
- * AI 执行沙盒（类 Termux 的轻量隔离环境）。
+ * AI 执行沙盒（类 Termux 的隔离环境）。
  *
- * 设计目标：让 AI 的 shell 工具在一个受限、可审计的隔离目录内执行，而不是直接暴露真机系统。
- * 与 Termux 的差异与边界（诚实说明）：
- *  - Termux 是完整的 Linux 用户态（proot + 包管理），本沙盒是「受限 shell + 虚拟文件系统」，
- *    不提供完整 apt 生态，但提供了同样的「隔离工作目录 + 文件系统 + 命令执行 + 历史」体验。
- *  - 真正需要系统级能力的操作（亮度/WiFi/安装）不经过沙盒，仍走 Shizuku 专用工具并二次确认。
+ * 两种执行模式：
+ *  - **轻量模式（lite）**：受限 shell + 虚拟文件系统，用 Android 自带 sh，路径隔离 + 黑名单 + 审计。
+ *  - **真实发行版模式（distro）**：通过 DistroManager 在 Alpine Linux 的 proot 沙盒里执行真实 Linux 命令。
+ *  - **自动（auto，默认）**：发行版就绪时走真实模式，否则回退轻量模式。
  *
- * 安全机制：
- *  1. 所有命令的 cwd 锁定在沙盒根目录，环境变量最小化（PATH/HOME/TMPDIR 隔离）
- *  2. 危险命令黑名单（rm -rf /、mkfs、reboot、格式化、提权等）直接拒绝
- *  3. 路径越界检测：解析命令里的绝对路径，禁止访问沙盒外的敏感目录
- *  4. 只读命令白名单提示 + 全量审计日志（时间/命令/结果/风险）
+ * 无论哪种模式，危险命令黑名单与全量审计都生效。
  */
 class SandboxEngine(private val context: Context, private val device: DeviceController) {
 
@@ -34,6 +30,21 @@ class SandboxEngine(private val context: Context, private val device: DeviceCont
     }
 
     private val auditFile: File get() = File(root, "audit.log")
+    private val distro by lazy { device.distro() }
+    private val prefs: SharedPreferences by lazy {
+        context.getSharedPreferences("sandbox", Context.MODE_PRIVATE)
+    }
+
+    /** 执行模式：auto / lite / distro */
+    fun mode(): String = prefs.getString("mode", "auto") ?: "auto"
+    fun setMode(mode: String) { prefs.edit().putString("mode", mode).apply() }
+
+    /** 当前实际使用的执行环境 */
+    fun activeMode(): String = when (mode()) {
+        "lite" -> "lite"
+        "distro" -> if (distro.isReady()) "distro" else "lite"
+        else -> if (distro.isReady()) "distro" else "lite"
+    }
 
     /** 执行结果：带上沙盒元信息 */
     data class SandboxResult(
@@ -41,7 +52,8 @@ class SandboxEngine(private val context: Context, private val device: DeviceCont
         val output: String,
         val command: String,
         val blocked: Boolean = false,
-        val reason: String = ""
+        val reason: String = "",
+        val engine: String = "lite"
     )
 
     /** 危险命令特征（命中即拒绝，不执行） */
@@ -83,8 +95,10 @@ class SandboxEngine(private val context: Context, private val device: DeviceCont
         for (pattern in dangerousPatterns) {
             if (pattern.containsMatchIn(cmd)) return "危险命令被拦截：命中安全规则 ${pattern.pattern}"
         }
-        // 越界路径
+        // 越界路径（真实发行版模式下 /sdcard 是显式允许的，放宽该条）
+        val engine = activeMode()
         for (path in forbiddenPaths) {
+            if (engine == "distro" && path == "/sdcard/") continue
             if (cmd.contains(path)) return "路径越界被拦截：禁止访问 $path（沙盒根为 ${root.absolutePath}）"
         }
         // 禁止通过 .. 逃逸（统计：连续出现 3 次以上 ../ 视为可疑）
@@ -98,20 +112,26 @@ class SandboxEngine(private val context: Context, private val device: DeviceCont
         val reason = precheck(command)
         if (reason != null) {
             audit(command, false, "BLOCKED: $reason")
-            return SandboxResult(false, "", command, blocked = true, reason = reason)
+            return SandboxResult(false, "", command, blocked = true, reason = reason, engine = activeMode())
         }
 
-        // 解释内建命令：cd 需要维护工作目录（记录在 .cwd 文件），clear 交给 UI
-        val actualCommand = resolveBuiltins(command.trim())
-
-        val deviceResult: DeviceResult = device.executeInSandbox(actualCommand, root.absolutePath)
+        val engine = activeMode()
+        val deviceResult: DeviceResult
+        if (engine == "distro") {
+            // 真实 Linux 发行版：命令直接在 Alpine 的 /bin/sh 里运行
+            deviceResult = distro.execute(command)
+        } else {
+            // 轻量沙盒：解释内建命令 + 路径隔离
+            val actualCommand = resolveBuiltins(command.trim())
+            deviceResult = device.executeInSandbox(actualCommand, root.absolutePath)
+        }
         val ok = deviceResult.success
         val output = if (ok) deviceResult.output else (deviceResult.error ?: deviceResult.output)
         audit(command, ok, output.take(200))
-        return SandboxResult(ok, output, command)
+        return SandboxResult(ok, output, command, engine = engine)
     }
 
-    /** 维护虚拟工作目录：cd 命令改写为在沙盒内的绝对路径 */
+    /** 维护虚拟工作目录：cd 命令改写为在沙盒内的绝对路径（仅轻量模式） */
     private fun resolveBuiltins(command: String): String {
         val cdMatch = Regex("""^cd\s+(.+)$""").find(command)
         if (cdMatch != null) {
@@ -199,12 +219,17 @@ class SandboxEngine(private val context: Context, private val device: DeviceCont
 
     /** 生成一段给 AI 的沙盒能力说明（注入 system prompt，让 AI 知道边界） */
     fun capabilityPrompt(): String = buildString {
-        append("【执行环境】你在一个隔离沙盒中工作，根目录：${root.absolutePath}。\n")
-        append("可用命令（仅沙盒内）：${suggestedCommands.joinToString(", ")}。\n")
-        append("shell 工具在此沙盒内执行，禁止访问 /data /system /sdcard 等系统路径；")
-        append("危险命令会被自动拦截。需要系统级操作（开关 WiFi/亮度、安装应用）请使用专用工具，")
+        append("【执行环境】当前模式：${activeMode()}（可选 auto/lite/distro，通过 distro_mode 工具切换）。\n")
+        if (activeMode() == "distro") {
+            append("shell 工具在真实 Alpine Linux 发行版的 proot 沙盒中运行，工作目录 /root，")
+            append("可使用 apk 装包、busybox、真实 coreutils 等。\n")
+        } else {
+            append("shell 工具在轻量隔离沙盒中运行，根目录：${root.absolutePath}。\n")
+            append("可用命令（仅沙盒内）：${suggestedCommands.joinToString(", ")}。\n")
+        }
+        append("危险命令会被自动拦截；需要系统级操作（开关 WiFi/亮度、安装应用）请使用专用工具，")
         append("这些操作会向用户二次确认。\n")
-        append("当前工作目录：${currentDir()}。\n")
+        append(distro.capabilityPrompt())
     }
 
     companion object {

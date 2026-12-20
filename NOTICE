@@ -32,6 +32,13 @@ THIRD-PARTY COMPONENTS
 ================================================================================
 
   - Shizuku (https://github.com/RikkaApps/Shizuku) - Apache License 2.0
+  - proot and its loader (https://github.com/termux/termux-packages,
+    https://github.com/proot-me/proot) - GPLv2. Binary runtime bundled under
+    app/src/main/assets/proot/ for the real Linux distro sandbox. The full
+    GPLv2 license text is available at https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
+  - Alpine Linux minirootfs (https://alpinelinux.org/) - downloaded at runtime
+    from the official Alpine CDN; Alpine is licensed under GPL/LGPL and various
+    permissive licenses per package.
   - OkHttp (https://square.github.io/okhttp/) - Apache License 2.0
   - Gson (https://github.com/google/gson) - Apache License 2.0
   - Jsoup (https://jsoup.org/) - MIT License
